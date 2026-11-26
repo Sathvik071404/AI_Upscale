@@ -1,0 +1,149 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="theme-color" content="#f6f7f4">
+  <meta name="description" content="Upscale video locally with your GPU. Your video stays in your browser.">
+  <title>Upscale Studio — Local video upscaling</title>
+</head>
+<body x-data="{}" style="display:none">
+  <header class="topbar">
+    <a class="brand" href="#" aria-label="Upscale Studio home">
+      <span class="brand-mark" aria-hidden="true">U</span>
+      <span>upscale<span class="brand-light">studio</span></span>
+    </a>
+    <div class="local-badge"><span class="status-dot"></span> Runs on your device</div>
+  </header>
+
+  <main class="shell">
+    <section class="intro">
+      <p class="eyebrow">PRIVATE BY DESIGN <span>·</span> NO UPLOADS</p>
+      <h1>Give your video<br><em>room to breathe.</em></h1>
+      <p class="intro-copy">Enhance and enlarge video right in your browser. Your GPU does the work, and your files stay on this device.</p>
+    </section>
+
+    <section class="workspace" aria-label="Video upscaler">
+      <div id="file-load-panel" class="upload-panel" x-show="$store.state === 'init'">
+        <div class="upload-icon" aria-hidden="true">
+          <svg viewBox="0 0 32 32" fill="none"><path d="M16 21V5m0 0L9.5 11.5M16 5l6.5 6.5M6 20v6h20v-6" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/></svg>
+        </div>
+        <h2>Start with a video</h2>
+        <p>Choose an MP4 file to preview and upscale locally.</p>
+        <button id="input-button" type="button" class="button button-primary" onclick="chooseFile()">Choose video <span aria-hidden="true">↗</span></button>
+        <p class="fine-print">MP4 video · processed on this device · no account needed</p>
+      </div>
+
+      <div id="unsupported-panel" class="notice-panel" x-show="$store.state === 'unsupported'" role="status">
+        <div class="notice-icon">!</div><h2>Browser feature unavailable</h2>
+        <p>This browser is missing <strong id="missing-component" x-text="$store.component"></strong>, which this local GPU workflow needs. Open the page in an up-to-date desktop version of Chrome or Edge.</p>
+      </div>
+      <div id="loading-panel" class="notice-panel" x-show="$store.state === 'loading'" role="status" aria-live="polite">
+        <span class="spinner" aria-hidden="true"></span><h2>Getting things ready</h2><p>Your video is being prepared in this tab.</p>
+      </div>
+      <div id="error-panel" class="notice-panel error-panel" x-show="$store.state === 'error'" role="alert">
+        <div class="notice-icon">!</div><h2>Couldn’t finish this video</h2><p x-text="$store.error"></p><button class="button button-secondary" onclick="location.reload()">Try another video</button>
+      </div>
+
+      <div id="start-panel" class="studio-panel" x-show="$store.state === 'preview' || $store.state === 'processing' || $store.state === 'complete' || $store.state === 'paused'">
+        <div class="studio-heading">
+          <div><p class="eyebrow">VIDEO WORKSPACE</p><h2 x-text="$store.filename"></h2><p class="file-meta"><span x-text="$store.width + ' × ' + $store.height + ' → ' + $store.outputWidth + ' × ' + $store.outputHeight"></span><span>·</span><span>target output</span><span>·</span><span x-text="'about ' + $store.size"></span></p></div>
+          <button id="full-screen" class="icon-button" type="button" aria-label="View preview full screen" onclick="fullScreenPreview()" x-show="$store.state === 'preview'">⛶</button>
+        </div>
+
+        <div id="image-compare-outer" class="compare-frame">
+          <div id="image-compare" class="compare-inner">
+            <canvas id="original" aria-label="Original video preview"></canvas>
+            <canvas id="upscaled" aria-label="AI upscaled video preview"></canvas>
+          </div>
+          <span class="compare-label compare-before">ORIGINAL</span><span class="compare-label compare-after">AI PREVIEW 2×</span>
+        </div>
+        <p class="compare-hint">Drag the divider to compare the preview</p>
+
+        <div id="preview" x-show="$store.state === 'preview'" class="controls-area">
+          <div class="model-card">
+            <div class="field-label">MODEL</div>
+            <div class="segmented model-segmented" role="group" aria-label="AI model style">
+              <input type="radio" name="model-style" id="model-sharpen" value="rl" onclick="switchNetworkStyle(this)" autocomplete="off"><label for="model-sharpen">Sharpen</label>
+              <input type="radio" name="model-style" id="model-detail" value="an" onclick="switchNetworkStyle(this)" autocomplete="off" checked><label for="model-detail">Detail</label>
+              <button class="segmented-disabled" type="button" disabled title="Cloud processing is not connected">Restore ☁</button>
+            </div>
+            <p class="control-hint" x-text="$store.modelHint">Anime and line art model · tuned for drawn edges and animation</p>
+          </div>
+
+          <div class="plan-grid" aria-label="Processing location">
+            <div class="plan-card plan-selected"><span class="field-label">ON THIS DEVICE</span><strong>Free <span aria-hidden="true">▣</span></strong><p>Uses your GPU<br>Private · no upload</p></div>
+            <div class="plan-card plan-disabled" aria-disabled="true"><span class="field-label">SECURE CLOUD</span><strong>Unavailable <span aria-hidden="true">☁</span></strong><p>Cloud processing<br>isn’t connected</p></div>
+          </div>
+
+          <details class="advanced-settings" open>
+            <summary>⚙ Advanced settings</summary>
+            <div class="settings-panel">
+              <div class="setting-row">
+                <div class="field-label">OUTPUT RESOLUTION</div>
+                <div class="segmented option-row" role="group" aria-label="Output resolution">
+                  <input type="radio" name="output-resolution" id="res-720" value="720" onclick="setOutputResolution(this.value)"><label for="res-720">720p</label>
+                  <input type="radio" name="output-resolution" id="res-1080" value="1080" onclick="setOutputResolution(this.value)"><label for="res-1080">1080p</label>
+                  <input type="radio" name="output-resolution" id="res-1440" value="1440" onclick="setOutputResolution(this.value)" checked><label for="res-1440">1440p</label>
+                  <input type="radio" name="output-resolution" id="res-2160" value="2160" onclick="setOutputResolution(this.value)"><label for="res-2160">4K</label>
+                </div>
+              </div>
+              <div class="setting-row">
+                <div><div class="field-label">QUALITY</div><p class="control-hint">Max uses the largest local model and takes longer.</p></div>
+                <div class="segmented option-row" role="group" aria-label="Model quality">
+                  <input type="radio" name="quality" id="quality-lite" value="small" onclick="switchNetworkSize(this)"><label for="quality-lite">Lite</label>
+                  <input type="radio" name="quality" id="quality-balanced" value="medium" onclick="switchNetworkSize(this)"><label for="quality-balanced">Balanced</label>
+                  <input type="radio" name="quality" id="quality-max" value="large" onclick="switchNetworkSize(this)" checked><label for="quality-max">Max</label>
+                </div>
+              </div>
+              <div class="setting-row">
+                <div class="field-label">VIDEO CODEC <span class="help-dot" title="This local build currently encodes H.264 video.">?</span></div>
+                <div class="segmented option-row" aria-label="Video codec">
+                  <input type="radio" name="codec" id="codec-h264" checked><label for="codec-h264">H.264</label>
+                  <button type="button" class="segmented-disabled" disabled title="Not supported by this export path">H.265</button>
+                  <button type="button" class="segmented-disabled" disabled title="Not supported by this export path">VP9</button>
+                  <button type="button" class="segmented-disabled" disabled title="Not supported by this export path">AV1</button>
+                </div>
+              </div>
+              <div class="setting-row setting-row-last">
+                <div class="field-label">FILE FORMAT <span class="help-dot" title="This local build currently exports MP4.">?</span></div>
+                <div class="segmented option-row" aria-label="File format">
+                  <input type="radio" name="format" id="format-mp4" checked><label for="format-mp4">MP4</label>
+                  <button type="button" class="segmented-disabled" disabled title="Not supported by this export path">MOV</button>
+                  <button type="button" class="segmented-disabled" disabled title="Not supported by this export path">MKV</button>
+                  <button type="button" class="segmented-disabled" disabled title="Not supported by this export path">WebM</button>
+                </div>
+              </div>
+              <p class="settings-note">The AI model enhances frames at 2×. The selected output size is fitted afterward when it differs from the model size.</p>
+            </div>
+          </details>
+
+          <div class="privacy-note"><span aria-hidden="true">◉</span><span>Frames run on your device with WebGPU. Keep this tab open while it works.</span></div>
+          <button type="button" class="button button-primary start-button" onclick="initRecording()">Upscale video <span aria-hidden="true">→</span></button>
+        </div>
+        <div id="info" class="progress-area" x-show="$store.state === 'processing' || $store.state === 'paused'" aria-live="polite">
+          <div class="progress-heading"><strong x-text="$store.state === 'paused' ? 'Upscaling paused' : 'Upscaling on this device'">Upscaling on this device</strong><span><b x-text="$store.progress"></b>%</span></div>
+          <p>Keep this tab open. Estimated time remaining: <span x-text="$store.eta"></span></p>
+          <div class="progress-track"><div class="progress-fill" role="progressbar" x-bind:style="{width: $store.progress + '%'}" x-bind:aria-valuenow="$store.progress" aria-valuemin="0" aria-valuemax="100"></div></div>
+          <button type="button" class="button button-secondary" onclick="togglePause()" x-text="$store.state === 'paused' ? 'Resume' : 'Pause'">Pause</button>
+        </div>
+
+        <div id="download-link" class="complete-area" x-show="$store.state === 'complete'">
+          <div class="success-mark" aria-hidden="true">✓</div><div><h3>Your video is ready</h3><p>Upscaled result: <strong x-text="$store.download_name"></strong></p></div>
+          <a class="button button-primary" x-bind:href="$store.download_url" x-bind:download="$store.download_name" x-show="$store.target === 'blob'"><button id="download" type="button">Download video <span aria-hidden="true">↓</span></button></a>
+          <button type="button" class="button button-secondary" onclick="location.reload()" x-show="$store.target === 'writer'">Upscale another</button>
+          <button type="button" class="text-button" onclick="location.reload()" x-show="$store.target === 'blob'">Upscale another video</button>
+        </div>
+      </div>
+    </section>
+
+    <section class="how-it-works" aria-label="How local upscaling works">
+      <div><span class="step-number">01</span><h3>Choose a video</h3><p>Your file is opened locally by your browser.</p></div>
+      <div><span class="step-number">02</span><h3>Your GPU enhances it</h3><p>WebGPU runs the upscaling model frame by frame.</p></div>
+      <div><span class="step-number">03</span><h3>Save your result</h3><p>Download the finished video when processing ends.</p></div>
+    </section>
+    <footer><span>Upscale Studio</span><span>Local processing · Your files stay yours</span></footer>
+  </main>
+</body>
+</html>
+
