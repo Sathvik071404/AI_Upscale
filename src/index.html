@@ -52,13 +52,16 @@
         </div>
 
         <div id="image-compare-outer" class="compare-frame">
-          <div id="image-compare" class="compare-inner">
-            <canvas id="original" aria-label="Original video preview"></canvas>
-            <canvas id="upscaled" aria-label="AI upscaled video preview"></canvas>
+          <div id="image-compare" class="compare-stage" role="group" aria-label="Original and upscaled video comparison">
+            <div class="compare-pane compare-pane-original"><canvas id="original" aria-label="Original video, left side"></canvas></div>
+            <div class="compare-pane compare-pane-upscaled"><canvas id="upscaled" aria-label="AI upscaled video, right side"></canvas></div>
+            <span id="compare-before-label" class="compare-label compare-before">ORIGINAL</span>
+            <span id="compare-after-label" class="compare-label compare-after">AI UPSCALED</span>
+            <input id="compare-range" class="compare-range" type="range" min="0" max="100" step="1" value="50" aria-label="Drag to set the original and upscaled split" oninput="setCompareSplit(this.value)">
+            <div class="compare-divider" aria-hidden="true"><span class="compare-handle">↔</span></div>
           </div>
-          <span id="compare-before-label" class="compare-label compare-before">ORIGINAL</span><span id="compare-after-label" class="compare-label compare-after">AI UPSCALED</span>
         </div>
-        <p class="compare-hint">Drag the center handle to compare the original and enhanced video</p>
+        <p class="compare-hint">Original stays on the left; upscaled stays on the right. Drag the bar to change the split.</p>
 
         <div id="preview" x-show="$store.state === 'preview'" class="controls-area">
           <div class="model-card">

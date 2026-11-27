@@ -13,7 +13,7 @@ export type WorkerRequestMessage =
   | { cmd: 'isSupported' }
   | { cmd: 'init'; data: InitData }
   | { cmd: 'network'; data: NetworkData }
-  | { cmd: 'process'; inputHandle: FileSystemFileHandle; outputHandle?: FileSystemFileHandle; outputResolution: Resolution }
+  | { cmd: 'process'; inputHandle: FileSystemFileHandle; outputHandle?: FileSystemFileHandle; outputResolution: Resolution; wasmFilePath: string }
   | { cmd: 'pause' }
   | { cmd: 'resume' };
 

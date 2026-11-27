@@ -18,6 +18,7 @@ interface ProcessorArgs {
   original_canvas: OffscreenCanvas;
   resolution: { width: number; height: number };
   outputResolution: { width: number; height: number };
+  wasmFilePath: string;
   getPauseLock?: () => Promise<void> | null;
 }
 
@@ -308,7 +309,7 @@ function prettyTime(secs: number): string {
  * Main pipeline processor using Streams API
  */
 export default async function pipelineProcessor(args: ProcessorArgs): Promise<void> {
-  const { inputHandle, outputHandle, websr, upscaled_canvas, original_canvas, resolution, outputResolution, getPauseLock } = args;
+  const { inputHandle, outputHandle, websr, upscaled_canvas, original_canvas, resolution, outputResolution, wasmFilePath, getPauseLock } = args;
 
   console.log('Starting pipeline processor with Streams API');
 
@@ -316,11 +317,14 @@ export default async function pipelineProcessor(args: ProcessorArgs): Promise<vo
   const file = await inputHandle.getFile();
 
   // Initialize demuxer
-  const demuxer = new WebDemuxer({
-    wasmFilePath: new URL('./wasm-files/web-demuxer.wasm', self.location.href).href,
-  });
+  const demuxer = new WebDemuxer({ wasmFilePath });
 
-  await demuxer.load(file);
+  try {
+    await demuxer.load(file);
+  } catch (error) {
+    console.error('WebDemuxer could not load its WASM runtime:', wasmFilePath, error);
+    throw new Error(`Could not load the local video decoder from ${wasmFilePath}: ${error instanceof Error ? error.message : String(error)}`);
+  }
 
   // Get media info
   const mediaInfo = await demuxer.getMediaInfo();

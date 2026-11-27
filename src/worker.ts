@@ -134,6 +134,7 @@ self.onmessage = async function (event: MessageEvent<WorkerRequestMessage>) {
           original_canvas,
           resolution,
           outputResolution: event.data.outputResolution,
+          wasmFilePath: event.data.wasmFilePath,
           getPauseLock: () => pauseLock
         });
       } catch (error) {

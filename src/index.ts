@@ -1,12 +1,10 @@
 import Alpine from 'alpinejs';
-import ImageCompare from './lib/image-compare-viewer.min';
 import WebSR from '@websr/websr';
 import type { WorkerRequestMessage, WorkerResponseMessage } from './types/worker-messages';
 
 import 'bootstrap';
 import 'bootstrap/dist/css/bootstrap.min.css';
 import "./index.css";
-import "./lib/image-compare-viewer.min.css";
 
 const MAX_FILE_BLOB_SIZE=1900*1024*1024; //Just under 2GB, max ArrayBufferSize
 
@@ -26,6 +24,7 @@ let size: NetworkSize = 'large';
 let content: ContentType = 'an';
 let outputHeight = 1440;
 let compareHeight = 460;
+let compareWidth = 0;
 
 // Video data
 let download_name: string;
@@ -80,6 +79,7 @@ declare global {
         switchNetworkSize: (el: HTMLInputElement) => Promise<void>;
         switchNetworkStyle: (el: HTMLInputElement) => Promise<void>;
         setOutputResolution: (height: string) => void;
+        setCompareSplit: (value: string) => void;
         showSaveFilePicker: (options?: any) => Promise<FileSystemFileHandle>;
         showOpenFilePicker: (options?: any) => Promise<FileSystemFileHandle[]>;
         togglePause: () => void;
@@ -112,6 +112,12 @@ async function index(): Promise<void> {
     worker.postMessage({ cmd: 'isSupported' } satisfies WorkerRequestMessage);
 
     window.chooseFile = chooseFile;
+    window.setCompareSplit = (value: string) => {
+        const split = Number(value);
+        if (Number.isFinite(split)) {
+            document.getElementById('image-compare')?.style.setProperty('--split', `${Math.min(100, Math.max(0, split))}%`);
+        }
+    };
 }
 
 /**
@@ -196,7 +202,7 @@ async function setupPreview(data: ArrayBuffer): Promise<void> {
         const maxCompareWidth = Math.max(1, Math.min(860, window.innerWidth - 56));
         const requestedCompareHeight = window.matchMedia('(max-width: 640px)').matches ? 240 : Math.min(520, Math.round(window.innerHeight * 0.62));
         compareHeight = Math.min(requestedCompareHeight, Math.round(maxCompareWidth / aspectRatio));
-        const compareWidth = Math.round(aspectRatio * compareHeight);
+        compareWidth = Math.round(aspectRatio * compareHeight);
         imageCompare.style.height = `${compareHeight}px`;
         imageCompare.style.width = `${compareWidth}px`;
         imageCompare.style.margin = 'auto';
@@ -204,18 +210,16 @@ async function setupPreview(data: ArrayBuffer): Promise<void> {
         const compareInner = document.getElementById('image-compare') as HTMLElement;
         compareInner.style.height = `${compareHeight}px`;
         compareInner.style.width = `${compareWidth}px`;
+        compareInner.style.setProperty('--stage-width', `${compareWidth}px`);
+        window.setCompareSplit('50');
+        upscaled_canvas.style.width = `${compareWidth}px`;
+        upscaled_canvas.style.height = `${compareHeight}px`;
+        original_canvas.style.width = `${compareWidth}px`;
+        original_canvas.style.height = `${compareHeight}px`;
 
 
         document.getElementById('compare-before-label')!.textContent = `${video.videoHeight}p Original`;
         document.getElementById('compare-after-label')!.textContent = `${video.videoHeight * 2}p AI Upscaled`;
-        new ImageCompare(document.getElementById('image-compare'), {
-            startingPoint: 50,
-            verticalMode: false,
-            controlColor: '#ffffff',
-            addCircle: true,
-            addCircleBlur: false,
-            showLabels: false
-        }).mount();
         video.currentTime = video.duration * 0.2 || 0;
         if(video.requestVideoFrameCallback)  video.requestVideoFrameCallback(showPreview);
         else requestAnimationFrame(showPreview);
@@ -275,7 +279,7 @@ async function setupPreview(data: ArrayBuffer): Promise<void> {
 
 
         function setFullScreenLocation(){
-            const containerWidth = Math.round(video.videoWidth / video.videoHeight * compareHeight);
+            const containerWidth = compareWidth;
             const containerHeight = compareHeight;
             
             // Position at bottom-right of the preview container (with small padding)
@@ -294,10 +298,10 @@ async function setupPreview(data: ArrayBuffer): Promise<void> {
         imageCompare.addEventListener('fullscreenchange', function () {
             if(!document.fullscreenElement){
                 // Reset canvas styles
-                upscaled_canvas.style.width = ``;
-                upscaled_canvas.style.height = ``;
-                original_canvas.style.width = ``;
-                original_canvas.style.height = ``;
+                upscaled_canvas.style.width = `${compareWidth}px`;
+                upscaled_canvas.style.height = `${compareHeight}px`;
+                original_canvas.style.width = `${compareWidth}px`;
+                original_canvas.style.height = `${compareHeight}px`;
                 
                 // Reset container styles to original preview dimensions
                 const imageCompareOuter = document.getElementById('image-compare-outer');
@@ -313,7 +317,8 @@ async function setupPreview(data: ArrayBuffer): Promise<void> {
                 
                 // Reset inner container to original preview size
                 imageCompareInner.style.height = `${compareHeight}px`;
-                imageCompareInner.style.width = `${Math.round(video.videoWidth / video.videoHeight * compareHeight)}px`;
+                imageCompareInner.style.width = `${compareWidth}px`;
+                imageCompareInner.style.setProperty('--stage-width', `${compareWidth}px`);
                 imageCompareInner.style.margin = 'auto';
                 imageCompareInner.style.position = 'relative';
             }
@@ -357,6 +362,7 @@ async function setupPreview(data: ArrayBuffer): Promise<void> {
             // Size the inner container to maintain aspect ratio
             imageCompareInner.style.width = `${displayWidth}px`;
             imageCompareInner.style.height = `${displayHeight}px`;
+            imageCompareInner.style.setProperty('--stage-width', `${displayWidth}px`);
             
             // Let the canvases fill their parent container
             upscaled_canvas.style.width = `${displayWidth}px`;
@@ -502,7 +508,8 @@ async function initRecording(): Promise<void> {
         cmd: "process",
         inputHandle: inputFileHandle,
         outputHandle,
-        outputResolution: getOutputResolution()
+        outputResolution: getOutputResolution(),
+        wasmFilePath: new URL('wasm-files/web-demuxer.wasm', window.location.href).href
     } satisfies WorkerRequestMessage);
 }
 
