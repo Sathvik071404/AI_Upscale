@@ -56,9 +56,9 @@
             <canvas id="original" aria-label="Original video preview"></canvas>
             <canvas id="upscaled" aria-label="AI upscaled video preview"></canvas>
           </div>
-          <span class="compare-label compare-before">ORIGINAL</span><span class="compare-label compare-after">AI PREVIEW 2×</span>
+          <span id="compare-before-label" class="compare-label compare-before">ORIGINAL</span><span id="compare-after-label" class="compare-label compare-after">AI UPSCALED</span>
         </div>
-        <p class="compare-hint">Drag the divider to compare the preview</p>
+        <p class="compare-hint">Drag the center handle to compare the original and enhanced video</p>
 
         <div id="preview" x-show="$store.state === 'preview'" class="controls-area">
           <div class="model-card">

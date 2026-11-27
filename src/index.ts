@@ -25,6 +25,7 @@ type ContentType = 'rl' | 'an' | '3d';
 let size: NetworkSize = 'large';
 let content: ContentType = 'an';
 let outputHeight = 1440;
+let compareHeight = 460;
 
 // Video data
 let download_name: string;
@@ -191,13 +192,30 @@ async function setupPreview(data: ArrayBuffer): Promise<void> {
         original_canvas.height = video.videoHeight*2;
 
 
-        imageCompare.style.height = '318px';
-        imageCompare.style.width =  `${Math.round(video.videoWidth/video.videoHeight*318)}px`
+        const aspectRatio = video.videoWidth / video.videoHeight;
+        const maxCompareWidth = Math.max(1, Math.min(860, window.innerWidth - 56));
+        const requestedCompareHeight = window.matchMedia('(max-width: 640px)').matches ? 240 : Math.min(520, Math.round(window.innerHeight * 0.62));
+        compareHeight = Math.min(requestedCompareHeight, Math.round(maxCompareWidth / aspectRatio));
+        const compareWidth = Math.round(aspectRatio * compareHeight);
+        imageCompare.style.height = `${compareHeight}px`;
+        imageCompare.style.width = `${compareWidth}px`;
         imageCompare.style.margin = 'auto';
         imageCompare.style.position = 'relative';
+        const compareInner = document.getElementById('image-compare') as HTMLElement;
+        compareInner.style.height = `${compareHeight}px`;
+        compareInner.style.width = `${compareWidth}px`;
 
 
-        new ImageCompare(document.getElementById('image-compare')).mount();
+        document.getElementById('compare-before-label')!.textContent = `${video.videoHeight}p Original`;
+        document.getElementById('compare-after-label')!.textContent = `${video.videoHeight * 2}p AI Upscaled`;
+        new ImageCompare(document.getElementById('image-compare'), {
+            startingPoint: 50,
+            verticalMode: false,
+            controlColor: '#ffffff',
+            addCircle: true,
+            addCircleBlur: false,
+            showLabels: false
+        }).mount();
         video.currentTime = video.duration * 0.2 || 0;
         if(video.requestVideoFrameCallback)  video.requestVideoFrameCallback(showPreview);
         else requestAnimationFrame(showPreview);
@@ -257,8 +275,8 @@ async function setupPreview(data: ArrayBuffer): Promise<void> {
 
 
         function setFullScreenLocation(){
-            const containerWidth = Math.round(video.videoWidth/video.videoHeight*318);
-            const containerHeight = 318;
+            const containerWidth = Math.round(video.videoWidth / video.videoHeight * compareHeight);
+            const containerHeight = compareHeight;
             
             // Position at bottom-right of the preview container (with small padding)
             fullScreenButton.style.left = `${imageCompare.offsetLeft + containerWidth - 20}px`;
@@ -287,15 +305,15 @@ async function setupPreview(data: ArrayBuffer): Promise<void> {
                 
                 // Reset outer container
                 imageCompareOuter.style.width = ``;
-                imageCompareOuter.style.height = ``;
+                imageCompareOuter.style.height = `${compareHeight}px`;
                 imageCompareOuter.style.backgroundColor = ``;
                 imageCompareOuter.style.display = ``;
                 imageCompareOuter.style.justifyContent = ``;
                 imageCompareOuter.style.alignItems = ``;
                 
                 // Reset inner container to original preview size
-                imageCompareInner.style.height = '318px';
-                imageCompareInner.style.width = `${Math.round(video.videoWidth/video.videoHeight*318)}px`;
+                imageCompareInner.style.height = `${compareHeight}px`;
+                imageCompareInner.style.width = `${Math.round(video.videoWidth / video.videoHeight * compareHeight)}px`;
                 imageCompareInner.style.margin = 'auto';
                 imageCompareInner.style.position = 'relative';
             }

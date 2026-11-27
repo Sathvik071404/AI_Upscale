@@ -317,7 +317,7 @@ export default async function pipelineProcessor(args: ProcessorArgs): Promise<vo
 
   // Initialize demuxer
   const demuxer = new WebDemuxer({
-    wasmFilePath: "/wasm-files/web-demuxer.wasm",
+    wasmFilePath: new URL('./wasm-files/web-demuxer.wasm', self.location.href).href,
   });
 
   await demuxer.load(file);
