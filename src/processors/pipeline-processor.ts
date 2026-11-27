@@ -1,4 +1,3 @@
-import { WebDemuxer } from "web-demuxer";
 import {
   Output,
   Mp4OutputFormat,
@@ -317,6 +316,10 @@ export default async function pipelineProcessor(args: ProcessorArgs): Promise<vo
   const file = await inputHandle.getFile();
 
   // Initialize demuxer
+  const workerScope = self as typeof self & { window?: typeof self };
+  // web-demuxer otherwise uses a data worker that cannot fetch this app's same-origin WASM.
+  workerScope.window ??= workerScope;
+  const { WebDemuxer } = await import('web-demuxer');
   const demuxer = new WebDemuxer({ wasmFilePath });
 
   try {
