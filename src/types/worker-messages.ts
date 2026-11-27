@@ -22,12 +22,16 @@ export interface InitData {
   upscaled: OffscreenCanvas;
   original: OffscreenCanvas;
   resolution: Resolution;
+  name: string;
+  weights?: any;
+  weightsUrl?: string;
 }
 
 export interface NetworkData {
   name: string;
   bitmap: ImageBitmap;
-  weights: any; // TODO: Type this based on WebSR weight structure
+  weights?: any;
+  weightsUrl?: string;
 }
 
 // Messages sent FROM worker TO main thread

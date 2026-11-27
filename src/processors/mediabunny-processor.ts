@@ -150,7 +150,6 @@ export default async function mediabunnyProcessor(args: ProcessorArgs): Promise<
       resizeWidth: videoFrame.codedWidth * 2
     });
 
-    //@ts-expect-error
     websr.render(videoFrame); // Render the upscaled frame
 
     // Render the "Before"

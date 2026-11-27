@@ -67,11 +67,11 @@
           <div class="model-card">
             <div class="field-label">MODEL</div>
             <div class="segmented model-segmented" role="group" aria-label="AI model style">
-              <input type="radio" name="model-style" id="model-sharpen" value="rl" onclick="switchNetworkStyle(this)" autocomplete="off"><label for="model-sharpen">Sharpen</label>
-              <input type="radio" name="model-style" id="model-detail" value="an" onclick="switchNetworkStyle(this)" autocomplete="off" checked><label for="model-detail">Detail</label>
+              <input type="radio" name="model-style" id="model-sharpen" value="sharpen" onclick="switchNetworkStyle(this)" autocomplete="off"><label for="model-sharpen">Sharpen</label>
+              <input type="radio" name="model-style" id="model-detail" value="detail" onclick="switchNetworkStyle(this)" autocomplete="off" checked><label for="model-detail">Detail</label>
               <button class="segmented-disabled" type="button" disabled title="Cloud processing is not connected">Restore ☁</button>
             </div>
-            <p class="control-hint" x-text="$store.modelHint">Anime and line art model · tuned for drawn edges and animation</p>
+            <p class="control-hint" x-text="$store.modelHint">Full Real-ESRGAN detail model · strongest local detail pass, much slower</p>
           </div>
 
           <div class="plan-grid" aria-label="Processing location">
@@ -92,7 +92,7 @@
                 </div>
               </div>
               <div class="setting-row">
-                <div><div class="field-label">QUALITY</div><p class="control-hint">Max uses the largest local model and takes longer.</p></div>
+                <div><div class="field-label">QUALITY</div><p class="control-hint">Max uses full Real-ESRGAN and can take much longer.</p></div>
                 <div class="segmented option-row" role="group" aria-label="Model quality">
                   <input type="radio" name="quality" id="quality-lite" value="small" onclick="switchNetworkSize(this)"><label for="quality-lite">Lite</label>
                   <input type="radio" name="quality" id="quality-balanced" value="medium" onclick="switchNetworkSize(this)"><label for="quality-balanced">Balanced</label>
@@ -117,7 +117,7 @@
                   <button type="button" class="segmented-disabled" disabled title="Not supported by this export path">WebM</button>
                 </div>
               </div>
-              <p class="settings-note">The AI model enhances frames at 2×. The selected output size is fitted afterward when it differs from the model size.</p>
+              <p class="settings-note">Detail uses a GAN model per frame; Max uses full 4× Real-ESRGAN. The result is fitted to the selected output size.</p>
             </div>
           </details>
 

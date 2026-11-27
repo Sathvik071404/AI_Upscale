@@ -634,10 +634,10 @@
   resolved "https://registry.npmjs.org/@webpack-cli/serve/-/serve-2.0.5.tgz"
   integrity sha512-lqaoKnRYBdo1UgDX8uF24AfGMifWK19TxPmM5FHc2vAGxrJ/qtyUyFBWoY1tISZdelsQ5fBcOusifo5o5wSJxQ==
 
-"@websr/websr@0.0.14":
-  version "0.0.14"
-  resolved "https://registry.npmjs.org/@websr/websr/-/websr-0.0.14.tgz"
-  integrity sha512-mcwVpYnPnZ+9hs4msHHpGa7+3HA/V+9J+twGgL8D34xfad+8GMNDW5UmZesJHTf1D5dX4I2GWkCQOVJSvBc+wg==
+"@websr/websr@0.1.1":
+  version "0.1.1"
+  resolved "https://registry.npmjs.org/@websr/websr/-/websr-0.1.1.tgz"
+  integrity sha512-x0kZfWjNCvMoYWL7et6jN9iPTECtBTz6W/FQFkU/uB1mYuTVTskrpUaroWiMZA+Gd/IGrwVw0RGbP7MRByZUvw==
 
 "@xtuc/ieee754@^1.2.0":
   version "1.2.0"

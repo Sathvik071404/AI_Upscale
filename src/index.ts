@@ -1,5 +1,4 @@
 import Alpine from 'alpinejs';
-import WebSR from '@websr/websr';
 import type { WorkerRequestMessage, WorkerResponseMessage } from './types/worker-messages';
 
 import 'bootstrap';
@@ -18,10 +17,10 @@ let video: HTMLVideoElement;
 
 // Network selection
 type NetworkSize = 'small' | 'medium' | 'large';
-type ContentType = 'rl' | 'an' | '3d';
+type ModelType = 'sharpen' | 'detail';
 
 let size: NetworkSize = 'large';
-let content: ContentType = 'an';
+let modelType: ModelType = 'detail';
 let outputHeight = 1440;
 let compareHeight = 460;
 let compareWidth = 0;
@@ -29,46 +28,48 @@ let compareWidth = 0;
 // Video data
 let download_name: string;
 let inputFileHandle: FileSystemFileHandle;
-let gpu: any;
-let websr: WebSR;
 
-// AI model weights for different network sizes and content types
-type WeightsMap = {
-    [K in NetworkSize]: {
-        [C in ContentType]: any;
-    };
+// Sharpen uses the fast Real-Life CNN; Detail uses GAN weights, with full Real-ESRGAN at Max.
+const sharpenWeights: Record<NetworkSize, any> = {
+    small: require('./weights/cnn-2x-s-rl.json'),
+    medium: require('./weights/cnn-2x-m-rl.json'),
+    large: require('./weights/cnn-2x-l-rl.json'),
 };
 
-const weights: WeightsMap = {
-    'large': {
-        'rl': require('./weights/cnn-2x-l-rl.json'),
-        'an': require('./weights/cnn-2x-l-an.json'),
-        '3d': require('./weights/cnn-2x-l-3d.json'),
+const sharpenNetworks: Record<NetworkSize, string> = {
+    'small': "anime4k/cnn-2x-s",
+    'medium': "anime4k/cnn-2x-m",
+    'large': "anime4k/cnn-2x-l",
+};
+
+const detailNetworks: Record<NetworkSize, { name: string; weightsUrl: string }> = {
+    'small': {
+        name: 'websr/gan-s',
+        weightsUrl: './weights/websr/gan-s.bin',
     },
     'medium': {
-        'rl': require('./weights/cnn-2x-m-rl.json'),
-        'an': require('./weights/cnn-2x-m-an.json'),
-        '3d': require('./weights/cnn-2x-m-3d.json'),
-    },
-    'small': {
-        'rl': require('./weights/cnn-2x-s-rl.json'),
-        'an': require('./weights/cnn-2x-s-an.json'),
-        '3d': require('./weights/cnn-2x-s-3d.json'),
-    }
-};
-
-// Network name mapping
-const networks: Record<NetworkSize, { name: string }> = {
-    'small': {
-        name: "anime4k/cnn-2x-s",
-    },
-    'medium': {
-        name: "anime4k/cnn-2x-m",
+        name: 'websr/gan-m',
+        weightsUrl: './weights/websr/gan-m.bin',
     },
     'large': {
-        name: "anime4k/cnn-2x-l",
-    }
+        name: 'realesrgan/x4v3',
+        weightsUrl: './weights/realesrgan/x4v3.bin',
+    },
 };
+
+function getSelectedNetwork(): { name: string; weights?: any; weightsUrl?: string } {
+    return modelType === 'detail'
+        ? detailNetworks[size]
+        : { name: sharpenNetworks[size], weights: sharpenWeights[size] };
+}
+
+function updateModelHint(): void {
+    Alpine.store('modelHint', modelType === 'detail'
+        ? size === 'large'
+            ? 'Full Real-ESRGAN detail model · strongest local detail pass, much slower'
+            : 'GAN detail model · calibrated to this video before export'
+        : 'Fast sharpening model · tuned for compressed or slightly soft video');
+}
 
 // Declare global window functions for Alpine to call and File System Access API
 declare global {
@@ -249,6 +250,7 @@ async function setupPreview(data: ArrayBuffer): Promise<void> {
         const bitmap = await createImageBitmap(video);
 
 
+        const selectedNetwork = getSelectedNetwork();
         const upscaled = upscaled_canvas.transferControlToOffscreen();
         const original =    original_canvas.transferControlToOffscreen();
 
@@ -257,6 +259,7 @@ async function setupPreview(data: ArrayBuffer): Promise<void> {
                 bitmap,
                 upscaled,
                 original,
+                ...selectedNetwork,
                 resolution: {
                     width: video.videoWidth,
                     height: video.videoHeight
@@ -265,10 +268,8 @@ async function setupPreview(data: ArrayBuffer): Promise<void> {
             }}, [bitmap, upscaled, original]);
 
 
-        // Default to anime / line-art weights for animation-focused content
-        content = 'an';
-        Alpine.store('style', 'an');
-        Alpine.store('modelHint', 'Anime and line art model · tuned for drawn edges and animation');
+        Alpine.store('style', modelType);
+        updateModelHint();
 
 
 
@@ -387,15 +388,17 @@ async function setupPreview(data: ArrayBuffer): Promise<void> {
         window.switchNetworkSize = async function(el: HTMLInputElement){
             if(el.value !== size){
                 size = el.value as NetworkSize;
+                updateModelHint();
 
                 await updateNetwork();
             }
         }
 
         window.switchNetworkStyle = async function(el: HTMLInputElement){
-            if(el.value !== content){
-                content = el.value as ContentType;
-                Alpine.store('modelHint', content === 'rl' ? 'Real-world footage model · tuned for camera video and textures' : content === '3d' ? '3D / game model · tuned for rendered scenes' : 'Anime and line art model · tuned for drawn edges and animation');
+            if(el.value !== modelType){
+                modelType = el.value as ModelType;
+                Alpine.store('style', modelType);
+                updateModelHint();
                 await updateNetwork();
             }
         }
@@ -430,7 +433,9 @@ worker.onmessage = function (event: MessageEvent<WorkerResponseMessage>) {
         }
 
     } else if (event.data.cmd === 'process') {
-        // Processing started
+        Alpine.store('state', 'processing');
+        Alpine.store('progress', 0);
+        Alpine.store('eta', 'Preparing video and GPU models...');
 
     } else if (event.data.cmd === 'error') {
         showError(event.data.data);
@@ -449,6 +454,14 @@ worker.onmessage = function (event: MessageEvent<WorkerResponseMessage>) {
     }
 };
 
+worker.addEventListener('error', (event) => {
+    showError(event.message || 'The video worker stopped unexpectedly.');
+});
+
+worker.addEventListener('messageerror', () => {
+    showError('The video worker could not read a message. Please reload and try again.');
+});
+
 
 
 /**
@@ -460,9 +473,8 @@ async function updateNetwork(): Promise<void> {
     worker.postMessage({
         cmd: 'network',
         data: {
-            name: networks[size].name,
+            ...getSelectedNetwork(),
             bitmap,
-            weights: weights[size][content]
         }
     } satisfies WorkerRequestMessage);
 }

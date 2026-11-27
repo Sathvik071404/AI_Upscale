@@ -9,12 +9,15 @@ import {
 import WebSR from '@websr/websr';
 import InMemoryStorage from './in-memory-storage';
 
+type GPU = Exclude<Awaited<ReturnType<typeof WebSR.initWebGPU>>, false>;
+
 interface ProcessorArgs {
   inputHandle: FileSystemFileHandle;
   outputHandle?: FileSystemFileHandle;
   websr: WebSR;
-  upscaled_canvas: OffscreenCanvas;
   original_canvas: OffscreenCanvas;
+  gpu: GPU;
+  networkName: string;
   resolution: { width: number; height: number };
   outputResolution: { width: number; height: number };
   wasmFilePath: string;
@@ -40,7 +43,7 @@ class DemuxerTrackingStream extends TransformStream<EncodedVideoChunk, { chunk: 
           controller.enqueue({ chunk, index: chunkIndex++ });
         },
       },
-      { highWaterMark: 20 } // Buffer up to 20 chunks
+      { highWaterMark: 1 }
     );
   }
 }
@@ -82,7 +85,7 @@ class VideoDecoderStream extends TransformStream<
             }
           }
           // Check decoder queue backpressure
-          while (decoder.decodeQueueSize >= 20) {
+          while (decoder.decodeQueueSize >= 1) {
             await new Promise((r) => setTimeout(r, 10));
           }
 
@@ -104,27 +107,103 @@ class VideoDecoderStream extends TransformStream<
           }
         },
       },
-      { highWaterMark: 10 }
+      { highWaterMark: 1 }
     );
   }
 }
 
-/**
- * Upscale frames with the selected 2× model, then fit the chosen output size.
- */
+async function renderAndSnapshot(
+  model: WebSR,
+  source: VideoFrame | ImageBitmap,
+  gpu: GPU
+): Promise<ImageBitmap> {
+  await model.render(source);
+  const snapshot = await createImageBitmap(model.canvas);
+  await gpu.queue.onSubmittedWorkDone();
+  return snapshot;
+}
+
+/** Run one selected model pass for each decoded frame; GAN models calibrate once from the opening frames. */
 class VideoUpscaleStream extends TransformStream<
   { frame: VideoFrame; index: number },
   { frame: VideoFrame; index: number }
 > {
   constructor(
     private websr: WebSR,
-    private upscaled_canvas: OffscreenCanvas,
     private original_canvas: OffscreenCanvas,
+    gpu: GPU,
+    networkName: string,
     outputResolution: { width: number; height: number },
     getPauseLock?: () => Promise<void> | null
   ) {
+    const gpuDevice = gpu;
+    const selectedModel = websr;
+    const needsCalibration = networkName.startsWith('websr/gan-');
+    const calibrationFrames: Array<{ frame: VideoFrame; index: number }> = [];
     const outputCanvas = new OffscreenCanvas(outputResolution.width, outputResolution.height);
     const outputContext = outputCanvas.getContext('2d', { alpha: false });
+    let calibrated = !needsCalibration;
+
+    const processFrame = async (
+      item: { frame: VideoFrame; index: number },
+      controller: TransformStreamDefaultController<{ frame: VideoFrame; index: number }>
+    ): Promise<void> => {
+      const { frame, index } = item;
+      let current: ImageBitmap | undefined;
+      let upscaledFrame: VideoFrame | undefined;
+      try {
+        const beforeBitmap = await createImageBitmap(frame, {
+          resizeHeight: frame.codedHeight * 2,
+          resizeWidth: frame.codedWidth * 2,
+        });
+        const ctx = original_canvas.getContext('bitmaprenderer');
+        if (ctx) ctx.transferFromImageBitmap(beforeBitmap);
+
+        selectedModel.setOutputResolution(outputResolution);
+        current = await renderAndSnapshot(selectedModel, frame, gpuDevice);
+        frame.close();
+
+        if (!outputContext) throw new Error('Could not create the output scaling canvas');
+        outputContext.drawImage(current, 0, 0, outputCanvas.width, outputCanvas.height);
+        upscaledFrame = new VideoFrame(outputCanvas, {
+          timestamp: frame.timestamp,
+          duration: frame.duration,
+          alpha: 'discard',
+        });
+        current.close();
+        current = undefined;
+
+        await gpuDevice.queue.onSubmittedWorkDone();
+        await new Promise<void>((resolve) => setTimeout(resolve, 0));
+        controller.enqueue({ frame: upscaledFrame, index });
+        upscaledFrame = undefined;
+      } catch (error) {
+        frame.close();
+        upscaledFrame?.close();
+        throw error;
+      } finally {
+        current?.close();
+      }
+    };
+
+    const calibrateAndProcess = async (
+      controller: TransformStreamDefaultController<{ frame: VideoFrame; index: number }>
+    ): Promise<void> => {
+      try {
+        if (!calibrated) {
+          await selectedModel.calibrate(calibrationFrames.map(({ frame }) => frame));
+          calibrated = true;
+        }
+        while (calibrationFrames.length) {
+          await processFrame(calibrationFrames.shift()!, controller);
+        }
+      } catch (error) {
+        calibrationFrames.forEach(({ frame }) => frame.close());
+        calibrationFrames.length = 0;
+        throw error;
+      }
+    };
+
     super(
       {
         async transform(item, controller) {
@@ -132,30 +211,20 @@ class VideoUpscaleStream extends TransformStream<
             const lock = getPauseLock();
             if (lock) await lock;
           }
-          const { frame, index } = item;
-          const beforeBitmap = await createImageBitmap(frame, {
-            resizeHeight: frame.codedHeight * 2,
-            resizeWidth: frame.codedWidth * 2
-          });
+          if (!calibrated) {
+            calibrationFrames.push(item);
+            if (calibrationFrames.length < 3) return;
+            await calibrateAndProcess(controller);
+            return;
+          }
+          await processFrame(item, controller);
+        },
 
-          await websr.render(frame);
-
-          const ctx = original_canvas.getContext('bitmaprenderer');
-          if (ctx) ctx.transferFromImageBitmap(beforeBitmap);
-
-          if (!outputContext) throw new Error('Could not create the output scaling canvas');
-          outputContext.drawImage(upscaled_canvas, 0, 0, outputCanvas.width, outputCanvas.height);
-          const upscaledFrame = new VideoFrame(outputCanvas, {
-            timestamp: frame.timestamp,
-            duration: frame.duration,
-            alpha: 'discard'
-          });
-
-          frame.close();
-          controller.enqueue({ frame: upscaledFrame, index });
+        async flush(controller) {
+          if (calibrationFrames.length) await calibrateAndProcess(controller);
         },
       },
-      { highWaterMark: 5 }
+      { highWaterMark: 1 }
     );
   }
 }
@@ -186,7 +255,7 @@ class VideoEncoderStream extends TransformStream<
 
         async transform(item, controller) {
           // Check encoder queue backpressure
-          while (encoder.encodeQueueSize >= 20) {
+          while (encoder.encodeQueueSize >= 1) {
             await new Promise((r) => setTimeout(r, 10));
           }
 
@@ -209,7 +278,7 @@ class VideoEncoderStream extends TransformStream<
           }
         },
       },
-      { highWaterMark: 10 }
+      { highWaterMark: 1 }
     );
   }
 }
@@ -234,16 +303,17 @@ function createVideoMuxerWriter(
       }
       frameCount++;
 
-      // Report progress every 30 frames
-      if (frameCount % 30 === 0) {
+      // Report the first completed frame and then every five frames.
+      if (frameCount === 1 || frameCount % 5 === 0) {
         const elapsed = performance.now() - startTime;
-        const progress = Math.floor((value.chunk.timestamp / 1000000) / duration * 100);
+        const progress = duration > 0
+          ? Math.round(Math.min(99.9, Math.max(0, (value.chunk.timestamp / 1000000) / duration * 100)) * 10) / 10
+          : 0;
 
         postMessage({ cmd: 'progress', data: progress });
 
-        if (elapsed > 1000) {
-          const processingRate = progress / elapsed;
-          const eta = Math.round(((100 - progress) / processingRate) / 1000);
+        if (elapsed > 1000 && progress > 0) {
+          const eta = Math.round((elapsed / 1000) * (100 - progress) / progress);
           postMessage({ cmd: 'eta', data: prettyTime(eta) });
         } else {
           postMessage({ cmd: 'eta', data: 'calculating...' });
@@ -308,7 +378,7 @@ function prettyTime(secs: number): string {
  * Main pipeline processor using Streams API
  */
 export default async function pipelineProcessor(args: ProcessorArgs): Promise<void> {
-  const { inputHandle, outputHandle, websr, upscaled_canvas, original_canvas, resolution, outputResolution, wasmFilePath, getPauseLock } = args;
+  const { inputHandle, outputHandle, websr, original_canvas, gpu, networkName, resolution, outputResolution, wasmFilePath, getPauseLock } = args;
 
   console.log('Starting pipeline processor with Streams API');
 
@@ -400,7 +470,7 @@ export default async function pipelineProcessor(args: ProcessorArgs): Promise<vo
   const pipeline = chunkStream
     .pipeThrough(new DemuxerTrackingStream())
     .pipeThrough(new VideoDecoderStream(videoDecoderConfig, getPauseLock))
-    .pipeThrough(new VideoUpscaleStream(websr, upscaled_canvas, original_canvas, outputResolution, getPauseLock))
+    .pipeThrough(new VideoUpscaleStream(websr, original_canvas, gpu, networkName, outputResolution, getPauseLock))
     .pipeThrough(new VideoEncoderStream(videoEncoderConfig))
     .pipeTo(videoWriter);
 

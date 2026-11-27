@@ -19,11 +19,17 @@ let upscaled_canvas: OffscreenCanvas;
 let original_canvas: OffscreenCanvas;
 let resolution: Resolution;
 let ctx: ImageBitmapRenderingContext | null;
+let networkName: string;
 let pauseLock: Promise<void> | null = null;
 let resolvePause: (() => void) | null = null;
+let networkSwitch: Promise<void> = Promise.resolve();
 
-// Default weights
-const weights = require('./weights/cnn-2x-l-an.json');
+async function loadWeights(weights: any, weightsUrl?: string): Promise<any> {
+  if (!weightsUrl) return weights;
+  const response = await fetch(new URL(weightsUrl, self.location.href));
+  if (!response.ok) throw new Error(`Could not load model weights: ${response.status} ${response.statusText}`);
+  return WebSR.parseBinaryWeights(await response.arrayBuffer());
+}
 
 /**
  * Check if WebGPU is supported in this environment
@@ -44,14 +50,17 @@ async function init(config: InitData): Promise<void> {
   if (!gpu) {
     gpu = await WebSR.initWebGPU();
   }
+  if (!gpu) throw new Error('WebGPU is not available');
 
+  const modelWeights = await loadWeights(config.weights, config.weightsUrl);
   websr = new WebSR({
-    network_name: "anime4k/cnn-2x-l",
-    weights,
+    network_name: config.name as any,
+    weights: modelWeights,
     resolution: config.resolution,
     gpu: gpu,
     canvas: config.upscaled as any // OffscreenCanvas is valid but types may be strict
   });
+  networkName = config.name;
 
   resolution = config.resolution;
   upscaled_canvas = config.upscaled;
@@ -74,10 +83,12 @@ async function init(config: InitData): Promise<void> {
 /**
  * Switch to a different AI upscaling network
  */
-async function switchNetwork(name: string, weights: any, bitmap: ImageBitmap): Promise<void> {
-  websr.switchNetwork(name as any, weights);
+async function switchNetwork(data: NetworkData): Promise<void> {
+  const modelWeights = await loadWeights(data.weights, data.weightsUrl);
+  websr.switchNetwork(data.name as any, modelWeights);
+  networkName = data.name;
 
-  await websr.render(bitmap as any);
+  await websr.render(data.bitmap as any);
 }
 
 
@@ -126,15 +137,17 @@ self.onmessage = async function (event: MessageEvent<WorkerRequestMessage>) {
     case 'process':
       postMessage({ cmd: 'process' } satisfies WorkerResponseMessage);
       try {
+        await networkSwitch;
         await pipelineProcessor({
           inputHandle: event.data.inputHandle,
           outputHandle: event.data.outputHandle,
           websr,
-          upscaled_canvas,
           original_canvas,
+          gpu,
           resolution,
           outputResolution: event.data.outputResolution,
           wasmFilePath: event.data.wasmFilePath,
+          networkName,
           getPauseLock: () => pauseLock
         });
       } catch (error) {
@@ -143,11 +156,13 @@ self.onmessage = async function (event: MessageEvent<WorkerRequestMessage>) {
       break;
 
     case 'network':
-      await switchNetwork(
-        event.data.data.name,
-        event.data.data.weights,
-        event.data.data.bitmap
-      );
+      try {
+        const data = event.data.data;
+        networkSwitch = networkSwitch.catch(() => undefined).then(() => switchNetwork(data));
+        await networkSwitch;
+      } catch (error) {
+        postMessage({ cmd: 'error', data: error instanceof Error ? error.message : String(error) } satisfies WorkerResponseMessage);
+      }
       break;
   }
 };
