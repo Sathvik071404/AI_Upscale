@@ -3,9 +3,9 @@
 <head>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <meta name="theme-color" content="#f6f7f4">
-  <meta name="description" content="Upscale video locally with your GPU. Your video stays in your browser.">
-  <title>Upscale Studio — Local video upscaling</title>
+  <meta name="theme-color" content="#111111">
+  <meta name="description" content="Upscale images and videos locally with your GPU. Your files stay in your browser.">
+  <title>Upscale Studio — Local image and video upscaling</title>
 </head>
 <body x-data="{}" style="display:none">
   <header class="topbar">
@@ -16,22 +16,22 @@
     <div class="local-badge"><span class="status-dot"></span> Runs on your device</div>
   </header>
 
-  <main class="shell">
-    <section class="intro">
+  <main class="shell" x-bind:class="{ landing: $store.state === 'init' }">
+    <section class="intro" x-show="$store.state === 'init'">
       <p class="eyebrow">PRIVATE BY DESIGN <span>·</span> NO UPLOADS</p>
-      <h1>Give your video<br><em>room to breathe.</em></h1>
-      <p class="intro-copy">Enhance and enlarge video right in your browser. Your GPU does the work, and your files stay on this device.</p>
+      <h1>Give your images<br>and videos <em>more detail.</em></h1>
+      <p class="intro-copy">Enhance images and videos right in your browser. Your GPU does the work, and your files stay on this device.</p>
     </section>
 
-    <section class="workspace" aria-label="Video upscaler">
+    <section class="workspace" aria-label="Image and video upscaler">
       <div id="file-load-panel" class="upload-panel" x-show="$store.state === 'init'">
         <div class="upload-icon" aria-hidden="true">
           <svg viewBox="0 0 32 32" fill="none"><path d="M16 21V5m0 0L9.5 11.5M16 5l6.5 6.5M6 20v6h20v-6" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/></svg>
         </div>
-        <h2>Start with a video</h2>
-        <p>Choose an MP4 file to preview and upscale locally.</p>
-        <button id="input-button" type="button" class="button button-primary" onclick="chooseFile()">Choose video <span aria-hidden="true">↗</span></button>
-        <p class="fine-print">MP4 video · processed on this device · no account needed</p>
+        <h2>Choose an image or video</h2>
+        <p>Preview and upscale an image or MP4 video locally.</p>
+        <button id="input-button" type="button" class="button button-primary" onclick="chooseFile()">Choose file <svg class="button-arrow" viewBox="0 0 16 16" fill="none" aria-hidden="true"><path d="M4 12 12 4M5 4h7v7" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/></svg></button>
+        <p class="fine-print">PNG · JPG · WebP · MP4 · processed on this device</p>
       </div>
 
       <div id="unsupported-panel" class="notice-panel" x-show="$store.state === 'unsupported'" role="status">
@@ -39,29 +39,46 @@
         <p>This browser is missing <strong id="missing-component" x-text="$store.component"></strong>, which this local GPU workflow needs. Open the page in an up-to-date desktop version of Chrome or Edge.</p>
       </div>
       <div id="loading-panel" class="notice-panel" x-show="$store.state === 'loading'" role="status" aria-live="polite">
-        <span class="spinner" aria-hidden="true"></span><h2>Getting things ready</h2><p>Your video is being prepared in this tab.</p>
+        <span class="spinner" aria-hidden="true"></span><h2>Getting things ready</h2><p x-text="$store.isImage ? 'Your image is being prepared in this tab.' : 'Your video is being prepared in this tab.'">Your file is being prepared in this tab.</p>
       </div>
       <div id="error-panel" class="notice-panel error-panel" x-show="$store.state === 'error'" role="alert">
-        <div class="notice-icon">!</div><h2>Couldn’t finish this video</h2><p x-text="$store.error"></p><button class="button button-secondary" onclick="location.reload()">Try another video</button>
+        <div class="notice-icon">!</div><h2 x-text="$store.errorTitle">Couldn’t process this file</h2><p x-text="$store.error"></p><button class="button button-secondary" onclick="location.reload()">Choose another file</button>
       </div>
 
       <div id="start-panel" class="studio-panel" x-show="$store.state === 'preview' || $store.state === 'processing' || $store.state === 'complete' || $store.state === 'paused'">
         <div class="studio-heading">
-          <div><p class="eyebrow">VIDEO WORKSPACE</p><h2 x-text="$store.filename"></h2><p class="file-meta"><span x-text="$store.width + ' × ' + $store.height + ' → ' + $store.outputWidth + ' × ' + $store.outputHeight"></span><span>·</span><span>target output</span><span>·</span><span x-text="'about ' + $store.size"></span></p></div>
-          <button id="full-screen" class="icon-button" type="button" aria-label="View preview full screen" onclick="fullScreenPreview()" x-show="$store.state === 'preview'">⛶</button>
+          <div><p class="eyebrow" x-text="$store.isImage ? 'IMAGE WORKSPACE' : 'VIDEO WORKSPACE'">VIDEO WORKSPACE</p><h2 x-text="$store.filename"></h2><p class="file-meta"><span x-text="$store.width + ' × ' + $store.height + ' → ' + $store.outputWidth + ' × ' + $store.outputHeight"></span><span>·</span><span x-text="$store.isImage ? 'image output' : 'target output'"></span><span x-show="!$store.isImage">·</span><span x-show="!$store.isImage">Storage ~<span x-text="$store.size"></span></span><span x-show="!$store.isImage">·</span><span x-show="!$store.isImage" title="Estimated from the selected preview crop at approximately 30 fps, with an 8–12× pipeline allowance. Actual time depends on your GPU.">Time <span x-text="$store.timeEstimate"></span> (rough)</span></p></div>
+          <button id="full-screen" class="icon-button" type="button" aria-label="View preview full screen" onclick="fullScreenPreview()" x-show="$store.state === 'preview' && !$store.isImage">⛶</button>
         </div>
 
+        <div class="preview-visual">
         <div id="image-compare-outer" class="compare-frame">
-          <div id="image-compare" class="compare-stage" role="group" aria-label="Original and upscaled video comparison">
-            <div class="compare-pane compare-pane-original"><canvas id="original" aria-label="Original video, left side"></canvas></div>
-            <div class="compare-pane compare-pane-upscaled"><canvas id="upscaled" aria-label="AI upscaled video, right side"></canvas></div>
+          <div id="image-compare" class="compare-stage" x-bind:class="{ 'compare-exporting': $store.state === 'processing' || $store.state === 'paused' || $store.state === 'complete' }" role="group" x-bind:aria-label="$store.state === 'preview' ? 'Original and upscaled crop comparison' : ($store.isImage ? 'Full upscaled image' : 'Full upscaled video frame')">
+            <div class="compare-pane compare-pane-original"><canvas id="original" x-bind:aria-label="$store.isImage ? 'Original image crop' : 'Original video crop'"></canvas></div>
+            <div class="compare-pane compare-pane-upscaled"><canvas id="upscaled" x-bind:aria-label="$store.state === 'preview' ? 'AI upscaled preview crop' : ($store.isImage ? 'Full upscaled image' : 'Full upscaled video frame')"></canvas></div>
             <span id="compare-before-label" class="compare-label compare-before">ORIGINAL</span>
             <span id="compare-after-label" class="compare-label compare-after">AI UPSCALED</span>
             <input id="compare-range" class="compare-range" type="range" min="0" max="100" step="1" value="50" aria-label="Drag to set the original and upscaled split" oninput="setCompareSplit(this.value)">
             <div class="compare-divider" aria-hidden="true"><span class="compare-handle">↔</span></div>
+            <div id="preview-navigator-wrap" class="preview-navigator-wrap" x-bind:aria-label="$store.isImage ? 'Full image overview. Drag the outlined area to choose the preview crop.' : 'Full video overview. Drag the outlined area to choose the preview crop.'">
+              <canvas id="preview-navigator" aria-hidden="true"></canvas>
+              <div id="preview-crop-box" class="preview-crop-box" role="group" tabindex="0" aria-label="Selected preview area. Use arrow keys to move it; hold Shift for smaller moves."></div>
+            </div>
           </div>
         </div>
-        <p class="compare-hint">Original stays on the left; upscaled stays on the right. Drag the bar to change the split.</p>
+        <div id="video-frame-strip" class="video-frame-strip" x-show="$store.state === 'preview' && !$store.isImage" role="group" aria-label="Choose a frame to preview" aria-busy="true">
+          <button type="button" class="preview-frame selected" data-frame-index="0" onclick="selectPreviewFrame(0)" aria-pressed="true" aria-label="Loading preview frame" disabled><canvas aria-hidden="true"></canvas><span>…</span></button>
+          <button type="button" class="preview-frame" data-frame-index="1" onclick="selectPreviewFrame(1)" aria-pressed="false" aria-label="Loading preview frame" disabled><canvas aria-hidden="true"></canvas><span>…</span></button>
+          <button type="button" class="preview-frame" data-frame-index="2" onclick="selectPreviewFrame(2)" aria-pressed="false" aria-label="Loading preview frame" disabled><canvas aria-hidden="true"></canvas><span>…</span></button>
+          <button type="button" class="preview-frame" data-frame-index="3" onclick="selectPreviewFrame(3)" aria-pressed="false" aria-label="Loading preview frame" disabled><canvas aria-hidden="true"></canvas><span>…</span></button>
+          <button type="button" class="preview-frame" data-frame-index="4" onclick="selectPreviewFrame(4)" aria-pressed="false" aria-label="Loading preview frame" disabled><canvas aria-hidden="true"></canvas><span>…</span></button>
+        </div>
+        <p class="compare-hint" x-show="$store.state === 'preview'" aria-live="polite">
+          <span x-show="!$store.previewUpdating && !$store.previewError"><span x-text="$store.previewCropDescription"></span> Drag the overview box to inspect another area. The entire <span x-text="$store.isImage ? 'image' : 'video'"></span> is upscaled.</span>
+          <span x-show="$store.previewUpdating">Upscaling this preview crop at the selected output scale…</span>
+          <span x-show="$store.previewError" role="alert" x-text="'Preview update failed: ' + $store.previewError"></span>
+        </p>
+        </div>
 
         <div id="preview" x-show="$store.state === 'preview'" class="controls-area">
           <div class="model-card">
@@ -82,9 +99,17 @@
           <details class="advanced-settings" open>
             <summary>⚙ Advanced settings</summary>
             <div class="settings-panel">
-              <div class="setting-row">
-                <div class="field-label">OUTPUT RESOLUTION</div>
-                <div class="segmented option-row" role="group" aria-label="Output resolution">
+              <div class="setting-row" x-show="$store.isImage">
+                <div class="field-label">IMAGE SCALE</div>
+                <div class="segmented option-row" role="group" aria-label="Image output scale">
+                  <input type="radio" name="image-scale" id="image-scale-2" value="2" onclick="setImageScale(this.value)" checked><label for="image-scale-2">2×</label>
+                  <input type="radio" name="image-scale" id="image-scale-4" value="4" onclick="setImageScale(this.value)" x-bind:disabled="!$store.imageCan4x"><label for="image-scale-4">4×</label>
+                </div>
+                <p class="control-hint" x-show="!$store.imageCan4x">4× would exceed the 8K output limit for this image.</p>
+              </div>
+              <div class="setting-row" x-show="!$store.isImage">
+                <div class="field-label" x-show="!$store.isImage">OUTPUT RESOLUTION</div>
+                <div class="segmented option-row" role="group" aria-label="Output resolution" x-show="!$store.isImage">
                   <input type="radio" name="output-resolution" id="res-720" value="720" onclick="setOutputResolution(this.value)"><label for="res-720">720p</label>
                   <input type="radio" name="output-resolution" id="res-1080" value="1080" onclick="setOutputResolution(this.value)"><label for="res-1080">1080p</label>
                   <input type="radio" name="output-resolution" id="res-1440" value="1440" onclick="setOutputResolution(this.value)" checked><label for="res-1440">1440p</label>
@@ -95,11 +120,11 @@
                 <div><div class="field-label">QUALITY</div><p class="control-hint">Max uses full Real-ESRGAN and can take much longer.</p></div>
                 <div class="segmented option-row" role="group" aria-label="Model quality">
                   <input type="radio" name="quality" id="quality-lite" value="small" onclick="switchNetworkSize(this)"><label for="quality-lite">Lite</label>
-                  <input type="radio" name="quality" id="quality-balanced" value="medium" onclick="switchNetworkSize(this)"><label for="quality-balanced">Balanced</label>
-                  <input type="radio" name="quality" id="quality-max" value="large" onclick="switchNetworkSize(this)" checked><label for="quality-max">Max</label>
+                  <input type="radio" name="quality" id="quality-balanced" value="medium" onclick="switchNetworkSize(this)" checked><label for="quality-balanced">Balanced</label>
+                  <input type="radio" name="quality" id="quality-max" value="large" onclick="switchNetworkSize(this)"><label for="quality-max">Max</label>
                 </div>
               </div>
-              <div class="setting-row">
+              <div class="setting-row" x-show="!$store.isImage">
                 <div class="field-label">VIDEO CODEC <span class="help-dot" title="This local build currently encodes H.264 video.">?</span></div>
                 <div class="segmented option-row" aria-label="Video codec">
                   <input type="radio" name="codec" id="codec-h264" checked><label for="codec-h264">H.264</label>
@@ -108,7 +133,7 @@
                   <button type="button" class="segmented-disabled" disabled title="Not supported by this export path">AV1</button>
                 </div>
               </div>
-              <div class="setting-row setting-row-last">
+              <div class="setting-row setting-row-last" x-show="!$store.isImage">
                 <div class="field-label">FILE FORMAT <span class="help-dot" title="This local build currently exports MP4.">?</span></div>
                 <div class="segmented option-row" aria-label="File format">
                   <input type="radio" name="format" id="format-mp4" checked><label for="format-mp4">MP4</label>
@@ -117,35 +142,35 @@
                   <button type="button" class="segmented-disabled" disabled title="Not supported by this export path">WebM</button>
                 </div>
               </div>
-              <p class="settings-note">Detail uses a GAN model per frame; Max uses full 4× Real-ESRGAN. The result is fitted to the selected output size.</p>
+              <p class="settings-note" x-text="$store.isImage ? 'Image output is saved as PNG. Output dimensions follow the selected 2× or 4× scale.' : 'Detail uses a GAN model per frame; Max uses full 4× Real-ESRGAN. The result is fitted to the selected output size.'">Detail uses a GAN model per frame; Max uses full 4× Real-ESRGAN. The result is fitted to the selected output size.</p>
             </div>
           </details>
 
-          <div class="privacy-note"><span aria-hidden="true">◉</span><span>Frames run on your device with WebGPU. Keep this tab open while it works.</span></div>
-          <button type="button" class="button button-primary start-button" onclick="initRecording()">Upscale video <span aria-hidden="true">→</span></button>
+          <div class="privacy-note"><span aria-hidden="true">◉</span><span>Your image or video frames run on this device with WebGPU. Keep this tab open while it works.</span></div>
+          <button type="button" class="button button-primary start-button" onclick="initRecording()" x-text="$store.isImage ? 'Upscale image →' : 'Upscale video →'">Upscale video →</button>
         </div>
         <div id="info" class="progress-area" x-show="$store.state === 'processing' || $store.state === 'paused'" aria-live="polite">
-          <div class="progress-heading"><strong x-text="$store.state === 'paused' ? 'Upscaling paused' : 'Upscaling on this device'">Upscaling on this device</strong><span><b x-text="$store.progress"></b>%</span></div>
+          <div class="progress-heading"><strong x-text="$store.state === 'paused' ? 'Upscaling paused' : ($store.isImage ? 'Upscaling image on this device' : 'Upscaling video on this device')">Upscaling on this device</strong><span><b x-text="$store.progress"></b>%</span></div>
           <p>Keep this tab open. Estimated time remaining: <span x-text="$store.eta"></span></p>
           <div class="progress-track"><div class="progress-fill" role="progressbar" x-bind:style="{width: $store.progress + '%'}" x-bind:aria-valuenow="$store.progress" aria-valuemin="0" aria-valuemax="100"></div></div>
-          <button type="button" class="button button-secondary" onclick="togglePause()" x-text="$store.state === 'paused' ? 'Resume' : 'Pause'">Pause</button>
+          <button type="button" class="button button-secondary" onclick="togglePause()" x-show="!$store.isImage" x-text="$store.state === 'paused' ? 'Resume' : 'Pause'">Pause</button>
         </div>
 
         <div id="download-link" class="complete-area" x-show="$store.state === 'complete'">
-          <div class="success-mark" aria-hidden="true">✓</div><div><h3>Your video is ready</h3><p>Upscaled result: <strong x-text="$store.download_name"></strong></p></div>
-          <a class="button button-primary" x-bind:href="$store.download_url" x-bind:download="$store.download_name" x-show="$store.target === 'blob'"><button id="download" type="button">Download video <span aria-hidden="true">↓</span></button></a>
+          <div class="success-mark" aria-hidden="true">✓</div><div><h3 x-text="$store.isImage ? 'Your image is ready' : 'Your video is ready'">Your video is ready</h3><p>Upscaled result: <strong x-text="$store.download_name"></strong></p></div>
+          <a class="button button-primary" x-bind:href="$store.download_url" x-bind:download="$store.download_name" x-show="$store.target === 'blob'"><button id="download" type="button" x-text="$store.isImage ? 'Download image ↓' : 'Download video ↓'">Download video ↓</button></a>
           <button type="button" class="button button-secondary" onclick="location.reload()" x-show="$store.target === 'writer'">Upscale another</button>
-          <button type="button" class="text-button" onclick="location.reload()" x-show="$store.target === 'blob'">Upscale another video</button>
+          <button type="button" class="text-button" onclick="location.reload()" x-show="$store.target === 'blob'" x-text="$store.isImage ? 'Upscale another image' : 'Upscale another video'">Upscale another video</button>
         </div>
       </div>
     </section>
 
-    <section class="how-it-works" aria-label="How local upscaling works">
-      <div><span class="step-number">01</span><h3>Choose a video</h3><p>Your file is opened locally by your browser.</p></div>
-      <div><span class="step-number">02</span><h3>Your GPU enhances it</h3><p>WebGPU runs the upscaling model frame by frame.</p></div>
-      <div><span class="step-number">03</span><h3>Save your result</h3><p>Download the finished video when processing ends.</p></div>
+    <section class="how-it-works" aria-label="How local upscaling works" x-show="$store.state === 'init'">
+      <div><span class="step-number">01</span><h3>Choose a file</h3><p>Your image or video is opened locally by your browser.</p></div>
+      <div><span class="step-number">02</span><h3>Your GPU enhances it</h3><p>WebGPU runs the upscaling model on your image or video frames.</p></div>
+      <div><span class="step-number">03</span><h3>Save your result</h3><p>Download the upscaled image or finished video.</p></div>
     </section>
-    <footer><span>Upscale Studio</span><span>Local processing · Your files stay yours</span></footer>
+    <footer x-show="$store.state === 'init'"><span>Upscale Studio</span><span>Local processing · Your files stay yours</span></footer>
   </main>
 </body>
 </html>

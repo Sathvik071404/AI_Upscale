@@ -1,33 +1,51 @@
 import Alpine from 'alpinejs';
-import type { WorkerRequestMessage, WorkerResponseMessage } from './types/worker-messages';
+import type { PreviewCrop, Resolution, WorkerRequestMessage, WorkerResponseMessage } from './types/worker-messages';
 
 import 'bootstrap';
 import 'bootstrap/dist/css/bootstrap.min.css';
 import "./index.css";
 
 const MAX_FILE_BLOB_SIZE=1900*1024*1024; //Just under 2GB, max ArrayBufferSize
+// shortcut: cap the preview's longest output edge at 640px; tune to the device display budget if preview latency is measured.
+const PREVIEW_MAX_OUTPUT_EDGE = 640;
+const MAX_IMAGE_OUTPUT_EDGE = 8192;
+const PREVIEW_FRAME_COUNT = 5;
 
-// Web Worker for video processing
+// Web Worker for local image and video processing
 const worker = new Worker(new URL('./worker.ts', import.meta.url));
 
 // Canvas and video elements
 let upscaled_canvas: HTMLCanvasElement;
 let original_canvas: HTMLCanvasElement;
 let video: HTMLVideoElement;
+let imageBitmap: ImageBitmap | null = null;
+let imageDimensions: Resolution | null = null;
+let isImage = false;
+let sourceObjectUrl: string | null = null;
 
 // Network selection
 type NetworkSize = 'small' | 'medium' | 'large';
 type ModelType = 'sharpen' | 'detail';
 
-let size: NetworkSize = 'large';
+let size: NetworkSize = 'medium';
 let modelType: ModelType = 'detail';
 let outputHeight = 1440;
+let imageScale: 2 | 4 = 2;
 let compareHeight = 460;
 let compareWidth = 0;
 
 // Video data
 let download_name: string;
 let inputFileHandle: FileSystemFileHandle;
+let inputFileSize = 0;
+let previewRequestId = 0;
+let previewCropX = 0.25;
+let previewCropY = 0.25;
+let previewFrameTimes: number[] = [];
+let selectedPreviewFrame = 0;
+let previewFramesAreReady = false;
+let frameSelectionPending = false;
+let previewFramesReady: Promise<void> = Promise.resolve();
 
 // Sharpen uses the fast Real-Life CNN; Detail uses GAN weights, with full Real-ESRGAN at Max.
 const sharpenWeights: Record<NetworkSize, any> = {
@@ -66,20 +84,34 @@ function getSelectedNetwork(): { name: string; weights?: any; weightsUrl?: strin
 function updateModelHint(): void {
     Alpine.store('modelHint', modelType === 'detail'
         ? size === 'large'
-            ? 'Full Real-ESRGAN detail model · strongest local detail pass, much slower'
-            : 'GAN detail model · calibrated to this video before export'
-        : 'Fast sharpening model · tuned for compressed or slightly soft video');
+            ? 'Full Real-ESRGAN x4 model · selected automatically for 4K and 4× images'
+            : `WebSR GAN-${size === 'medium' ? 'M' : 'S'} 2× detail model · 4K and 4× images use full Real-ESRGAN x4`
+        : 'Fast sharpening model · tuned for compressed images or slightly soft video');
+}
+
+function selectModel(style: ModelType, quality: NetworkSize): boolean {
+    const changed = modelType !== style || size !== quality;
+    modelType = style;
+    size = quality;
+    (document.getElementById(`model-${style}`) as HTMLInputElement).checked = true;
+    const qualityId = quality === 'small' ? 'quality-lite' : quality === 'medium' ? 'quality-balanced' : 'quality-max';
+    (document.getElementById(qualityId) as HTMLInputElement).checked = true;
+    Alpine.store('style', modelType);
+    updateModelHint();
+    return changed;
 }
 
 // Declare global window functions for Alpine to call and File System Access API
 declare global {
     interface Window {
-        chooseFile: (e?: Event) => Promise<void>;
+        chooseFile: () => Promise<void>;
         initRecording: () => Promise<void>;
-        fullScreenPreview: (e?: Event) => Promise<void>;
+        fullScreenPreview: () => Promise<void>;
         switchNetworkSize: (el: HTMLInputElement) => Promise<void>;
         switchNetworkStyle: (el: HTMLInputElement) => Promise<void>;
         setOutputResolution: (height: string) => void;
+        setImageScale: (scale: string) => void;
+        selectPreviewFrame: (index: number) => Promise<void>;
         setCompareSplit: (value: string) => void;
         showSaveFilePicker: (options?: any) => Promise<FileSystemFileHandle>;
         showOpenFilePicker: (options?: any) => Promise<FileSystemFileHandle[]>;
@@ -99,6 +131,14 @@ async function index(): Promise<void> {
     Alpine.store('progress', 0);
     Alpine.store('eta', 'Ready');
     Alpine.store('outputHeight', outputHeight);
+    Alpine.store('timeEstimate', 'Measuring…');
+    Alpine.store('previewUpdating', false);
+    Alpine.store('previewError', '');
+    Alpine.store('previewCropDescription', '');
+    Alpine.store('isImage', false);
+    Alpine.store('imageScale', imageScale);
+    Alpine.store('imageCan4x', true);
+    Alpine.store('errorTitle', 'Couldn’t process this file');
 
     Alpine.start();
     document.body.style.display = "block";
@@ -106,19 +146,37 @@ async function index(): Promise<void> {
     upscaled_canvas = document.getElementById("upscaled") as HTMLCanvasElement;
     original_canvas = document.getElementById('original') as HTMLCanvasElement;
 
-    if (!("VideoEncoder" in window)) return showUnsupported("WebCodecs");
-
-    if (!window.showSaveFilePicker) return showUnsupported("File Write System API");
+    if (!window.showOpenFilePicker) return showUnsupported("File Open System API");
 
     worker.postMessage({ cmd: 'isSupported' } satisfies WorkerRequestMessage);
 
     window.chooseFile = chooseFile;
+    window.initRecording = initRecording;
+    window.fullScreenPreview = fullScreenPreview;
+    window.togglePause = togglePause;
+    window.switchNetworkSize = switchNetworkSize;
+    window.switchNetworkStyle = switchNetworkStyle;
+    window.setOutputResolution = setOutputResolution;
+    window.setImageScale = setImageScale;
+    window.selectPreviewFrame = selectPreviewFrame;
     window.setCompareSplit = (value: string) => {
         const split = Number(value);
         if (Number.isFinite(split)) {
             document.getElementById('image-compare')?.style.setProperty('--split', `${Math.min(100, Math.max(0, split))}%`);
         }
     };
+    window.addEventListener('resize', fitComparison);
+    const compareOuter = document.getElementById('image-compare-outer') as HTMLElement;
+    compareOuter.addEventListener('fullscreenchange', () => {
+        if (document.fullscreenElement) return;
+        compareOuter.style.width = '';
+        compareOuter.style.height = '';
+        compareOuter.style.backgroundColor = '';
+        compareOuter.style.display = '';
+        compareOuter.style.justifyContent = '';
+        compareOuter.style.alignItems = '';
+        requestAnimationFrame(fitComparison);
+    });
 }
 
 /**
@@ -129,291 +187,535 @@ function showUnsupported(text: string): void {
     Alpine.store('state', 'unsupported');
 }
 
-/**
- * Prompt user to choose a video file using File System Access API
- */
-async function chooseFile(e?: Event): Promise<void> {
+function fitComparison(): void {
+    const source = getInputDimensions();
+    if (!source || document.fullscreenElement) return;
+
+    const frame = document.getElementById('image-compare-outer') as HTMLElement;
+    const stage = document.getElementById('image-compare') as HTMLElement;
+    if (!frame.clientWidth || !frame.clientHeight) return;
+
+    const scale = Math.min(frame.clientWidth / source.width, frame.clientHeight / source.height);
+    compareWidth = Math.round(source.width * scale);
+    compareHeight = Math.round(source.height * scale);
+    stage.style.width = `${compareWidth}px`;
+    stage.style.height = `${compareHeight}px`;
+    stage.style.setProperty('--stage-width', `${compareWidth}px`);
+    upscaled_canvas.style.width = `${compareWidth}px`;
+    upscaled_canvas.style.height = `${compareHeight}px`;
+    original_canvas.style.width = `${compareWidth}px`;
+    original_canvas.style.height = `${compareHeight}px`;
+}
+
+function updateUpscaledPreviewLabel(outputResolution: Resolution): void {
+    const label = document.getElementById('compare-after-label');
+    const resolutionLabel = isImage
+        ? `${imageScale}× Image`
+        : outputResolution.height >= 2160 ? '4K' : `${outputResolution.height}p`;
+    if (label) label.textContent = `${resolutionLabel} ${modelType === 'detail' ? 'Detail' : 'Sharpen'} Preview`;
+}
+
+function updateEstimatedTime(renderTimeMs: number): void {
+    if (isImage || !video || !Number.isFinite(video.duration) || !Number.isFinite(renderTimeMs) || renderTimeMs <= 0) return;
+
+    const crop = getPreviewCrop();
+    const previewArea = crop.width * crop.height / (video.videoWidth * video.videoHeight);
+    // shortcut: the 8–12× allowance keeps inference-only timing conservative; replace with local export benchmarks when available.
+    const fullFrameMinutes = video.duration * 30 * renderTimeMs / 1000 / previewArea / 60;
+    const lowMinutes = Math.max(1, Math.ceil(fullFrameMinutes * 8));
+    const highMinutes = Math.max(lowMinutes + 1, Math.ceil(fullFrameMinutes * 12));
+    Alpine.store('timeEstimate', `~${formatEstimateMinutes(lowMinutes)}–${formatEstimateMinutes(highMinutes)}`);
+}
+
+function formatEstimateMinutes(minutes: number): string {
+    if (minutes < 60) return `${minutes} min`;
+    const hours = Math.floor(minutes / 60);
+    const remainder = minutes % 60;
+    return remainder ? `${hours} hr ${remainder} min` : `${hours} hr`;
+}
+
+function getPreviewCrop(): PreviewCrop {
+    const source = getInputDimensions();
+    if (!source) throw new Error('No image or video is loaded');
+    const fraction = getPreviewCropFraction();
+    const width = Math.max(2, Math.min(source.width, Math.round(source.width * fraction)));
+    const height = Math.max(2, Math.min(source.height, Math.round(source.height * fraction)));
+    return {
+        x: Math.min(source.width - width, Math.round(previewCropX * source.width)),
+        y: Math.min(source.height - height, Math.round(previewCropY * source.height)),
+        width,
+        height,
+    };
+}
+
+function getPreviewResolution(): Resolution {
+    const source = getInputDimensions();
+    if (!source) throw new Error('No image or video is loaded');
+    const crop = getPreviewCrop();
+    const output = getOutputResolution();
+    return {
+        width: Math.max(2, Math.round(output.width * crop.width / source.width / 2) * 2),
+        height: Math.max(2, Math.round(output.height * crop.height / source.height / 2) * 2),
+    };
+}
+
+function getInputDimensions(): Resolution | null {
+    if (isImage && imageDimensions) return imageDimensions;
+    if (video?.videoWidth && video.videoHeight) return { width: video.videoWidth, height: video.videoHeight };
+    return null;
+}
+
+function getPreviewCropFraction(): number {
+    const output = getOutputResolution();
+    return Math.min(1, PREVIEW_MAX_OUTPUT_EDGE / Math.max(output.width, output.height));
+}
+
+function resizePreviewCrop(previousFraction: number): void {
+    const fraction = getPreviewCropFraction();
+    const centerX = previewCropX + previousFraction / 2;
+    const centerY = previewCropY + previousFraction / 2;
+    previewCropX = Math.max(0, Math.min(1 - fraction, centerX - fraction / 2));
+    previewCropY = Math.max(0, Math.min(1 - fraction, centerY - fraction / 2));
+    updateCropBox();
+}
+
+function updateCropBox(): void {
+    const box = document.getElementById('preview-crop-box');
+    if (!box) return;
+    const fraction = getPreviewCropFraction();
+    box.style.left = `${previewCropX * 100}%`;
+    box.style.top = `${previewCropY * 100}%`;
+    box.style.width = `${fraction * 100}%`;
+    box.style.height = `${fraction * 100}%`;
+    box.setAttribute('aria-label', `Selected preview area, ${Math.round(previewCropX * 100)}% from left and ${Math.round(previewCropY * 100)}% from top. Use arrow keys to move.`);
+}
+
+function updateCropDescription(): void {
+    const crop = getPreviewCrop();
+    const output = getPreviewResolution();
+    const frame = isImage || !previewFrameTimes.length ? '' : ` · Frame ${formatTimestamp(previewFrameTimes[selectedPreviewFrame])}`;
+    Alpine.store('previewCropDescription', `Selected crop ${crop.width} × ${crop.height} → ${output.width} × ${output.height}${frame}.`);
+}
+
+function setPreviewCropFromPointer(event: PointerEvent, offsetX: number, offsetY: number): void {
+    const overview = document.getElementById('preview-navigator-wrap') as HTMLElement;
+    const bounds = overview.getBoundingClientRect();
+    const fraction = getPreviewCropFraction();
+    previewCropX = Math.min(1 - fraction, Math.max(0, (event.clientX - bounds.left - offsetX) / bounds.width));
+    previewCropY = Math.min(1 - fraction, Math.max(0, (event.clientY - bounds.top - offsetY) / bounds.height));
+    updateCropBox();
+}
+
+function setupCropNavigator(): void {
+    const overview = document.getElementById('preview-navigator-wrap') as HTMLElement;
+    const box = document.getElementById('preview-crop-box') as HTMLElement;
+    let dragging = false;
+    let offsetX = 0;
+    let offsetY = 0;
+    let moved = false;
+    let startX = previewCropX;
+    let startY = previewCropY;
+
+    const source = getInputDimensions();
+    if (!source) return;
+    overview.style.setProperty('--source-aspect', `${source.width} / ${source.height}`);
+    updateCropBox();
+    updateCropDescription();
+
+    overview.addEventListener('pointerdown', event => {
+        if (Alpine.store('state') !== 'preview') return;
+        const bounds = overview.getBoundingClientRect();
+        const pointerX = event.clientX - bounds.left;
+        const pointerY = event.clientY - bounds.top;
+        const onCropBox = event.target === box;
+        const fraction = getPreviewCropFraction();
+        offsetX = onCropBox ? pointerX - previewCropX * bounds.width : fraction * bounds.width / 2;
+        offsetY = onCropBox ? pointerY - previewCropY * bounds.height : fraction * bounds.height / 2;
+        startX = previewCropX;
+        startY = previewCropY;
+        dragging = true;
+        moved = false;
+        overview.setPointerCapture(event.pointerId);
+        setPreviewCropFromPointer(event, offsetX, offsetY);
+        event.preventDefault();
+    });
+    overview.addEventListener('pointermove', event => {
+        if (dragging) {
+            moved = true;
+            setPreviewCropFromPointer(event, offsetX, offsetY);
+        }
+    });
+    const finishDrag = () => {
+        if (!dragging) return;
+        dragging = false;
+        if (moved || previewCropX !== startX || previewCropY !== startY) {
+            updateCropDescription();
+            queuePreviewRefresh();
+        }
+    };
+    overview.addEventListener('pointerup', finishDrag);
+    overview.addEventListener('pointercancel', finishDrag);
+    box.addEventListener('keydown', event => {
+        if (Alpine.store('state') !== 'preview') return;
+        const step = event.shiftKey ? 0.01 : 0.05;
+        const fraction = getPreviewCropFraction();
+        if (event.key === 'ArrowLeft') previewCropX = Math.max(0, previewCropX - step);
+        else if (event.key === 'ArrowRight') previewCropX = Math.min(1 - fraction, previewCropX + step);
+        else if (event.key === 'ArrowUp') previewCropY = Math.max(0, previewCropY - step);
+        else if (event.key === 'ArrowDown') previewCropY = Math.min(1 - fraction, previewCropY + step);
+        else return;
+        event.preventDefault();
+        updateCropBox();
+        updateCropDescription();
+        queuePreviewRefresh();
+    });
+}
+
+/** Select a local image or video; unsupported files get a visible error instead of an empty filter. */
+async function chooseFile(): Promise<void> {
     try {
         const [fileHandle] = await window.showOpenFilePicker({
-            types: [{
-                description: 'Video Files',
-                accept: { 'video/mp4': ['.mp4'] }
-            }],
+            types: [
+                { description: 'Video files', accept: { 'video/mp4': ['.mp4'] } },
+                { description: 'Image files', accept: { 'image/*': ['.png', '.jpg', '.jpeg', '.webp', '.avif', '.bmp', '.gif'] } }
+            ],
+            excludeAcceptAllOption: true,
             multiple: false
         });
-
-        await loadVideo(fileHandle);
-    } catch (e) {
-        // User cancelled file picker
-        console.log('File selection cancelled');
+        if (fileHandle) await loadFile(fileHandle);
+    } catch (error) {
+        if (error instanceof DOMException && error.name === 'AbortError') return;
+        showError(error instanceof Error ? error.message : String(error));
     }
 }
 
-//===================  Preview ===========================
-
-/**
- * Load video file from FileSystemFileHandle
- */
-async function loadVideo(fileHandle: FileSystemFileHandle): Promise<void> {
+async function loadFile(fileHandle: FileSystemFileHandle): Promise<void> {
     Alpine.store('state', 'loading');
-
-    // Store the file handle for later processing
-    inputFileHandle = fileHandle;
-
-    // Get the file to create a preview
     const file = await fileHandle.getFile();
+    const extension = file.name.toLowerCase().match(/\.[^.]+$/)?.[0] ?? '';
+    const image = file.type.startsWith('image/') || ['.png', '.jpg', '.jpeg', '.webp', '.avif', '.bmp', '.gif'].includes(extension);
+    const videoFile = file.type.startsWith('video/') || ['.mp4', '.mov', '.m4v', '.webm', '.mkv', '.avi'].includes(extension);
 
-    // Set up download name
-    download_name = file.name.split(".")[0] + "-upscaled.mp4";
-    Alpine.store('download_name', download_name);
+    if (!image && !videoFile) {
+        showError('Choose a supported image or MP4 video file.', 'Unsupported file type');
+        return;
+    }
+    if (videoFile && file.type !== 'video/mp4' && extension !== '.mp4') {
+        showError('This video format is not supported yet. Choose an MP4 video or an image.', 'Unsupported video format');
+        return;
+    }
+    if (videoFile && !('VideoEncoder' in window)) {
+        showUnsupported('WebCodecs');
+        return;
+    }
+
     Alpine.store('filename', file.name);
+    inputFileSize = file.size;
+    if (sourceObjectUrl) URL.revokeObjectURL(sourceObjectUrl);
 
-    // Read file for preview setup
-    const arrayBuffer = await file.arrayBuffer();
-    await setupPreview(arrayBuffer);
-}
+    if (image) {
+        isImage = true;
+        Alpine.store('isImage', true);
+        imageScale = 2;
+        Alpine.store('imageScale', imageScale);
+        selectModel('detail', 'medium');
+        try {
+            imageBitmap?.close();
+            imageBitmap = await createImageBitmap(file);
+            imageDimensions = { width: imageBitmap.width, height: imageBitmap.height };
+            if (Math.max(imageBitmap.width, imageBitmap.height) * 2 > MAX_IMAGE_OUTPUT_EDGE) {
+                imageBitmap.close();
+                imageBitmap = null;
+                imageDimensions = null;
+                showError('This image is too large for a 2x output under the 8K limit.', 'Image is too large');
+                return;
+            }
+            Alpine.store('imageCan4x', Math.max(imageBitmap.width, imageBitmap.height) * 4 <= MAX_IMAGE_OUTPUT_EDGE);
+            download_name = `${file.name.replace(/\.[^.]+$/, '')}-upscaled.png`;
+            Alpine.store('download_name', download_name);
+            await setupPreview();
+        } catch (error) {
+            imageBitmap?.close();
+            imageBitmap = null;
+            imageDimensions = null;
+            showError(error instanceof Error ? error.message : String(error), 'Could not open image');
+        }
+        return;
+    }
 
-/**
- * Set up the preview UI with before/after comparison
- */
-async function setupPreview(data: ArrayBuffer): Promise<void> {
+    isImage = false;
+    Alpine.store('isImage', false);
+    inputFileHandle = fileHandle;
+    download_name = `${file.name.replace(/\.[^.]+$/, '')}-upscaled.mp4`;
+    Alpine.store('download_name', download_name);
+    sourceObjectUrl = URL.createObjectURL(file);
     video = document.createElement('video');
-
-    const fileBlob = new Blob([data], { type: "video/mp4" });
-
-    video.src = URL.createObjectURL(fileBlob);
-
-    const imageCompare = document.getElementById('image-compare-outer') as HTMLElement;
-
-
-
-    video.onloadeddata = async function (){
-
-
-
-        Alpine.store('width', video.videoWidth);
-        Alpine.store('height', video.videoHeight);
-        upscaled_canvas.width = video.videoWidth*2;
-        upscaled_canvas.height = video.videoHeight*2;
-        original_canvas.width = video.videoWidth*2;
-        original_canvas.height = video.videoHeight*2;
-
-
-        const aspectRatio = video.videoWidth / video.videoHeight;
-        const maxCompareWidth = Math.max(1, Math.min(860, window.innerWidth - 56));
-        const requestedCompareHeight = window.matchMedia('(max-width: 640px)').matches ? 240 : Math.min(520, Math.round(window.innerHeight * 0.62));
-        compareHeight = Math.min(requestedCompareHeight, Math.round(maxCompareWidth / aspectRatio));
-        compareWidth = Math.round(aspectRatio * compareHeight);
-        imageCompare.style.height = `${compareHeight}px`;
-        imageCompare.style.width = `${compareWidth}px`;
-        imageCompare.style.margin = 'auto';
-        imageCompare.style.position = 'relative';
-        const compareInner = document.getElementById('image-compare') as HTMLElement;
-        compareInner.style.height = `${compareHeight}px`;
-        compareInner.style.width = `${compareWidth}px`;
-        compareInner.style.setProperty('--stage-width', `${compareWidth}px`);
-        window.setCompareSplit('50');
-        upscaled_canvas.style.width = `${compareWidth}px`;
-        upscaled_canvas.style.height = `${compareHeight}px`;
-        original_canvas.style.width = `${compareWidth}px`;
-        original_canvas.style.height = `${compareHeight}px`;
-
-
-        document.getElementById('compare-before-label')!.textContent = `${video.videoHeight}p Original`;
-        document.getElementById('compare-after-label')!.textContent = `${video.videoHeight * 2}p AI Upscaled`;
-        video.currentTime = video.duration * 0.2 || 0;
-        if(video.requestVideoFrameCallback)  video.requestVideoFrameCallback(showPreview);
-        else requestAnimationFrame(showPreview);
-
-        window.togglePause = function () {
-            const currentState = Alpine.store('state');
-            if (currentState === 'processing') {
-                worker.postMessage({ cmd: 'pause' } satisfies WorkerRequestMessage);
-            } else if (currentState === 'paused') {
-                worker.postMessage({ cmd: 'resume' } satisfies WorkerRequestMessage);
-            }
-        };
-
-    }
-
-
-
-
-    async function showPreview(){
-
-        const fullScreenButton = document.getElementById('full-screen');
-
-
-        window.initRecording = initRecording;
-        window.fullScreenPreview = fullScreenPreview;
-
-        const bitmap = await createImageBitmap(video);
-
-
-        const selectedNetwork = getSelectedNetwork();
-        const upscaled = upscaled_canvas.transferControlToOffscreen();
-        const original =    original_canvas.transferControlToOffscreen();
-
-
-        worker.postMessage({cmd: "init", data: {
-                bitmap,
-                upscaled,
-                original,
-                ...selectedNetwork,
-                resolution: {
-                    width: video.videoWidth,
-                    height: video.videoHeight
-                }
-
-            }}, [bitmap, upscaled, original]);
-
-
-        Alpine.store('style', modelType);
-        updateModelHint();
-
-
-
-
-
-
-
-
-
-        function setFullScreenLocation(){
-            const containerWidth = compareWidth;
-            const containerHeight = compareHeight;
-            
-            // Position at bottom-right of the preview container (with small padding)
-            fullScreenButton.style.left = `${imageCompare.offsetLeft + containerWidth - 20}px`;
-            fullScreenButton.style.top = `${imageCompare.offsetTop + containerHeight - 20}px`;
-        }
-
-        setTimeout(setFullScreenLocation, 20);
-        setTimeout(setFullScreenLocation, 60);
-        setTimeout(setFullScreenLocation, 200);
-
-
-
-
-
-        imageCompare.addEventListener('fullscreenchange', function () {
-            if(!document.fullscreenElement){
-                // Reset canvas styles
-                upscaled_canvas.style.width = `${compareWidth}px`;
-                upscaled_canvas.style.height = `${compareHeight}px`;
-                original_canvas.style.width = `${compareWidth}px`;
-                original_canvas.style.height = `${compareHeight}px`;
-                
-                // Reset container styles to original preview dimensions
-                const imageCompareOuter = document.getElementById('image-compare-outer');
-                const imageCompareInner = document.getElementById('image-compare');
-                
-                // Reset outer container
-                imageCompareOuter.style.width = ``;
-                imageCompareOuter.style.height = `${compareHeight}px`;
-                imageCompareOuter.style.backgroundColor = ``;
-                imageCompareOuter.style.display = ``;
-                imageCompareOuter.style.justifyContent = ``;
-                imageCompareOuter.style.alignItems = ``;
-                
-                // Reset inner container to original preview size
-                imageCompareInner.style.height = `${compareHeight}px`;
-                imageCompareInner.style.width = `${compareWidth}px`;
-                imageCompareInner.style.setProperty('--stage-width', `${compareWidth}px`);
-                imageCompareInner.style.margin = 'auto';
-                imageCompareInner.style.position = 'relative';
-            }
-        });
-
-        refreshOutputEstimate();
-
-
-        function canvasFullScreen(){
-            // Calculate aspect ratios
-            const videoAspectRatio = video.videoWidth / video.videoHeight;
-            const screenAspectRatio = window.innerWidth / window.innerHeight;
-            
-            let displayWidth, displayHeight;
-
-            const imageCompareOuter = document.getElementById('image-compare-outer');
-            const imageCompareInner = document.getElementById('image-compare');
-            
-            // If video is wider than screen, fit to width (letterbox on top/bottom)
-            if (videoAspectRatio > screenAspectRatio) {
-                displayWidth = window.innerWidth;
-                displayHeight = window.innerWidth / videoAspectRatio;
-            } 
-            // If video is taller than screen, fit to height (pillarbox on sides)
-            else {
-                displayWidth = window.innerHeight * videoAspectRatio;
-                displayHeight = window.innerHeight;
-            }
-            
-            // Style the outer container to fill screen with black background and center content
-            imageCompareOuter.style.width = `${window.innerWidth}px`;
-            imageCompareOuter.style.height = `${window.innerHeight}px`;
-            imageCompareOuter.style.backgroundColor = 'black';
-            imageCompareOuter.style.display = 'flex';
-            imageCompareOuter.style.justifyContent = 'center';
-            imageCompareOuter.style.alignItems = 'center';
-            
-
-            console.log("Image Compare Outer", imageCompareOuter);
-            console.log("Image Compare Inner", imageCompareInner);
-            // Size the inner container to maintain aspect ratio
-            imageCompareInner.style.width = `${displayWidth}px`;
-            imageCompareInner.style.height = `${displayHeight}px`;
-            imageCompareInner.style.setProperty('--stage-width', `${displayWidth}px`);
-            
-            // Let the canvases fill their parent container
-            upscaled_canvas.style.width = `${displayWidth}px`;
-            upscaled_canvas.style.height = `${displayHeight}px`;
-            original_canvas.style.width = `${displayWidth}px`;
-            original_canvas.style.height = `${displayHeight}px`;
-        }
-
-        async function fullScreenPreview(e) {
-            imageCompare.requestFullscreen();
-            setTimeout(canvasFullScreen, 20);
-            setTimeout(canvasFullScreen, 60);
-            setTimeout(canvasFullScreen, 200);
-
-        }
-
-
-
-
-
-
-        window.switchNetworkSize = async function(el: HTMLInputElement){
-            if(el.value !== size){
-                size = el.value as NetworkSize;
-                updateModelHint();
-
-                await updateNetwork();
-            }
-        }
-
-        window.switchNetworkStyle = async function(el: HTMLInputElement){
-            if(el.value !== modelType){
-                modelType = el.value as ModelType;
-                Alpine.store('style', modelType);
-                updateModelHint();
-                await updateNetwork();
-            }
-        }
-
-        window.setOutputResolution = (height: string) => {
-            outputHeight = Number(height);
-            refreshOutputEstimate();
-        }
-
-
-
-    }
-
+    video.preload = 'auto';
+    video.muted = true;
+    video.playsInline = true;
+    video.onerror = () => showError('This MP4 could not be decoded by your browser. Try an MP4 encoded with H.264.', 'Could not open video');
+    video.onloadeddata = () => {
+        video.onloadeddata = null;
+        void setupPreview().catch(error => showError(error instanceof Error ? error.message : String(error), 'Could not prepare video'));
+    };
+    video.src = sourceObjectUrl;
 }
 
+async function setupPreview(): Promise<void> {
+    const source = getInputDimensions();
+    if (!source) throw new Error('The selected file did not contain readable image data.');
+
+    Alpine.store('width', source.width);
+    Alpine.store('height', source.height);
+    refreshOutputEstimate();
+    const crop = getPreviewCrop();
+    const previewResolution = getPreviewResolution();
+    upscaled_canvas.width = previewResolution.width;
+    upscaled_canvas.height = previewResolution.height;
+    original_canvas.width = crop.width * 2;
+    original_canvas.height = crop.height * 2;
+
+    const aspectRatio = source.width / source.height;
+    const maxCompareWidth = Math.max(1, Math.min(860, window.innerWidth - 56));
+    const requestedCompareHeight = window.matchMedia('(max-width: 640px)').matches ? 240 : Math.min(520, Math.round(window.innerHeight * 0.62));
+    compareHeight = Math.min(requestedCompareHeight, Math.round(maxCompareWidth / aspectRatio));
+    compareWidth = Math.round(aspectRatio * compareHeight);
+    const outer = document.getElementById('image-compare-outer') as HTMLElement;
+    outer.style.height = '100%';
+    outer.style.width = '100%';
+    outer.style.margin = 'auto';
+    outer.style.position = 'relative';
+    const stage = document.getElementById('image-compare') as HTMLElement;
+    const overview = document.getElementById('preview-navigator') as HTMLCanvasElement;
+    overview.width = 320;
+    overview.height = Math.max(1, Math.round(320 * source.height / source.width));
+    setupCropNavigator();
+    stage.style.height = `${compareHeight}px`;
+    stage.style.width = `${compareWidth}px`;
+    stage.style.setProperty('--stage-width', `${compareWidth}px`);
+    window.setCompareSplit('50');
+    upscaled_canvas.style.width = `${compareWidth}px`;
+    upscaled_canvas.style.height = `${compareHeight}px`;
+    original_canvas.style.width = `${compareWidth}px`;
+    original_canvas.style.height = `${compareHeight}px`;
+    document.getElementById('compare-before-label')!.textContent = isImage ? `${source.width} x ${source.height} Original` : `${source.height}p Original`;
+    updateUpscaledPreviewLabel(getOutputResolution());
+    Alpine.store('previewUpdating', true);
+
+    if (video && Number.isFinite(video.duration) && video.duration > 0) {
+        const lastSampleTime = Math.max(0, video.duration - Math.min(0.05, video.duration / 100));
+        previewFrameTimes = Array.from({ length: PREVIEW_FRAME_COUNT }, (_, index) => lastSampleTime * index / (PREVIEW_FRAME_COUNT - 1));
+        selectedPreviewFrame = 0;
+        previewFramesAreReady = false;
+        frameSelectionPending = false;
+        await seekVideo(previewFrameTimes[0]);
+    }
+
+    await new Promise<void>(resolve => requestAnimationFrame(() => resolve()));
+    drawNavigator();
+    await initializePreviewWorker();
+    if (video) {
+        previewFramesReady = populatePreviewFrames().catch(error => {
+            previewFrameTimes = [];
+            previewFramesAreReady = false;
+            const strip = document.getElementById('video-frame-strip');
+            if (strip) {
+                strip.textContent = 'Frame previews are unavailable for this video.';
+                strip.setAttribute('aria-busy', 'false');
+            }
+            console.warn('Could not create video frame previews:', error);
+        });
+    }
+}
+
+async function createPreviewBitmap(crop: PreviewCrop): Promise<ImageBitmap> {
+    if (isImage && imageBitmap) return createImageBitmap(imageBitmap, crop.x, crop.y, crop.width, crop.height);
+    if (video) {
+        await previewFramesReady;
+        await seekVideo(previewFrameTimes[selectedPreviewFrame] ?? 0);
+        return createImageBitmap(video, crop.x, crop.y, crop.width, crop.height);
+    }
+    throw new Error('No preview image is available.');
+}
+
+async function seekVideo(time: number): Promise<void> {
+    if (!video || (Math.abs(video.currentTime - time) < 0.005 && !video.seeking)) return;
+    await new Promise<void>((resolve, reject) => {
+        const cleanup = () => {
+            video.removeEventListener('seeked', onSeeked);
+            video.removeEventListener('error', onError);
+        };
+        const onSeeked = () => { cleanup(); resolve(); };
+        const onError = () => { cleanup(); reject(new Error('Could not seek to a preview frame in this video.')); };
+        video.addEventListener('seeked', onSeeked, { once: true });
+        video.addEventListener('error', onError, { once: true });
+        video.currentTime = time;
+    });
+}
+
+async function populatePreviewFrames(): Promise<void> {
+    if (!video || !previewFrameTimes.length) return;
+    const strip = document.getElementById('video-frame-strip') as HTMLElement;
+    const buttons = Array.from(strip.querySelectorAll<HTMLButtonElement>('.preview-frame'));
+    strip.setAttribute('aria-busy', 'true');
+    previewFramesAreReady = false;
+    updatePreviewFrameButtons();
+
+    for (const [index, button] of buttons.entries()) {
+        await seekVideo(previewFrameTimes[index]);
+        const canvas = button.querySelector('canvas')!;
+        canvas.width = 160;
+        canvas.height = Math.max(1, Math.round(160 * video.videoHeight / video.videoWidth));
+        canvas.getContext('2d')?.drawImage(video, 0, 0, canvas.width, canvas.height);
+        const label = button.querySelector('span')!;
+        label.textContent = formatTimestamp(previewFrameTimes[index]);
+        button.setAttribute('aria-label', `Preview frame at ${label.textContent}`);
+    }
+
+    await seekVideo(previewFrameTimes[selectedPreviewFrame]);
+    drawNavigator();
+    strip.setAttribute('aria-busy', 'false');
+    previewFramesAreReady = true;
+    updateCropDescription();
+    updatePreviewFrameButtons();
+}
+
+function formatTimestamp(time: number): string {
+    const seconds = Math.floor(Math.max(0, time));
+    const totalMinutes = Math.floor(seconds / 60);
+    const clock = `${String(seconds % 60).padStart(2, '0')}`;
+    return totalMinutes >= 60
+        ? `${Math.floor(totalMinutes / 60)}:${String(totalMinutes % 60).padStart(2, '0')}:${clock}`
+        : `${totalMinutes}:${clock}`;
+}
+
+function updatePreviewFrameButtons(): void {
+    const busy = !previewFramesAreReady || frameSelectionPending || Alpine.store('previewUpdating');
+    document.querySelectorAll<HTMLButtonElement>('#video-frame-strip .preview-frame').forEach((button, index) => {
+        button.disabled = busy;
+        button.classList.toggle('selected', index === selectedPreviewFrame);
+        button.setAttribute('aria-pressed', String(index === selectedPreviewFrame));
+    });
+}
+
+async function selectPreviewFrame(index: number): Promise<void> {
+    if (!video || !previewFramesAreReady || frameSelectionPending || index < 0 || index >= previewFrameTimes.length || index === selectedPreviewFrame) return;
+    selectedPreviewFrame = index;
+    frameSelectionPending = true;
+    Alpine.store('previewUpdating', true);
+    Alpine.store('previewError', '');
+    updatePreviewFrameButtons();
+    updateCropDescription();
+    try {
+        await seekVideo(previewFrameTimes[index]);
+        drawNavigator();
+        queuePreviewRefresh();
+    } catch (error) {
+        frameSelectionPending = false;
+        Alpine.store('previewUpdating', false);
+        Alpine.store('previewError', error instanceof Error ? error.message : String(error));
+        updatePreviewFrameButtons();
+    }
+}
+
+async function initializePreviewWorker(): Promise<void> {
+    const source = getInputDimensions()!;
+    const crop = getPreviewCrop();
+    const bitmap = await createPreviewBitmap(crop);
+    const upscaled = upscaled_canvas.transferControlToOffscreen();
+    const original = original_canvas.transferControlToOffscreen();
+    worker.postMessage({
+        cmd: 'init',
+        data: {
+            bitmap,
+            upscaled,
+            original,
+            ...getSelectedNetwork(),
+            resolution: source,
+            outputResolution: getOutputResolution(),
+            previewResolution: getPreviewResolution(),
+            previewCrop: crop,
+        }
+    } satisfies WorkerRequestMessage, [bitmap, upscaled, original]);
+    Alpine.store('style', modelType);
+    updateModelHint();
+}
+
+function togglePause(): void {
+    const currentState = Alpine.store('state');
+    if (currentState === 'processing') worker.postMessage({ cmd: 'pause' } satisfies WorkerRequestMessage);
+    else if (currentState === 'paused') worker.postMessage({ cmd: 'resume' } satisfies WorkerRequestMessage);
+}
+
+async function fullScreenPreview(): Promise<void> {
+    const outer = document.getElementById('image-compare-outer') as HTMLElement;
+    const stage = document.getElementById('image-compare') as HTMLElement;
+    const source = getInputDimensions();
+    if (!source) return;
+    try {
+        await outer.requestFullscreen();
+        const scale = Math.min(window.innerWidth / source.width, window.innerHeight / source.height);
+        compareWidth = Math.round(source.width * scale);
+        compareHeight = Math.round(source.height * scale);
+        outer.style.width = `${window.innerWidth}px`;
+        outer.style.height = `${window.innerHeight}px`;
+        outer.style.backgroundColor = '#000';
+        outer.style.display = 'flex';
+        outer.style.justifyContent = 'center';
+        outer.style.alignItems = 'center';
+        stage.style.width = `${compareWidth}px`;
+        stage.style.height = `${compareHeight}px`;
+        stage.style.setProperty('--stage-width', `${compareWidth}px`);
+        upscaled_canvas.style.width = original_canvas.style.width = `${compareWidth}px`;
+        upscaled_canvas.style.height = original_canvas.style.height = `${compareHeight}px`;
+    } catch (error) {
+        showError(error instanceof Error ? error.message : String(error), 'Could not open full screen preview');
+    }
+}
+
+async function switchNetworkSize(el: HTMLInputElement): Promise<void> {
+    if (el.value === size) return;
+    selectModel(modelType, el.value as NetworkSize);
+    await updateNetwork();
+}
+
+async function switchNetworkStyle(el: HTMLInputElement): Promise<void> {
+    if (el.value === modelType) return;
+    selectModel(el.value as ModelType, size);
+    await updateNetwork();
+}
+
+function setOutputResolution(height: string): void {
+    const previousFraction = getPreviewCropFraction();
+    outputHeight = Number(height);
+    const modelChanged = outputHeight >= 2160 && selectModel('detail', 'large');
+    resizePreviewCrop(previousFraction);
+    refreshOutputEstimate();
+    updateCropDescription();
+    if (modelChanged) void updateNetwork();
+    else queuePreviewRefresh();
+}
+
+function setImageScale(scale: string): void {
+    const nextScale = Number(scale);
+    if ((nextScale !== 2 && nextScale !== 4) || (nextScale === 4 && !Alpine.store('imageCan4x'))) return;
+    const previousFraction = getPreviewCropFraction();
+    imageScale = nextScale;
+    Alpine.store('imageScale', imageScale);
+    const modelChanged = selectModel('detail', imageScale === 4 ? 'large' : 'medium');
+    resizePreviewCrop(previousFraction);
+    refreshOutputEstimate();
+    updateUpscaledPreviewLabel(getOutputResolution());
+    updateCropDescription();
+    if (modelChanged) void updateNetwork();
+    else queuePreviewRefresh();
+}
+
+function drawNavigator(): void {
+    const source = (isImage ? imageBitmap : video) as CanvasImageSource | null;
+    const overview = document.getElementById('preview-navigator') as HTMLCanvasElement;
+    if (source) overview.getContext('2d')?.drawImage(source, 0, 0, overview.width, overview.height);
+}
 
 /**
  * Handle messages from the video processing worker
@@ -421,6 +723,27 @@ async function setupPreview(data: ArrayBuffer): Promise<void> {
 worker.onmessage = function (event: MessageEvent<WorkerResponseMessage>) {
     if (event.data.cmd === 'ready') {
         Alpine.store('state', 'preview');
+        Alpine.store('previewUpdating', false);
+        updatePreviewFrameButtons();
+        updateUpscaledPreviewLabel(event.data.data.outputResolution);
+        updateEstimatedTime(event.data.data.renderTimeMs);
+        requestAnimationFrame(fitComparison);
+    } else if (event.data.cmd === 'previewed') {
+        if (event.data.data.requestId === previewRequestId) {
+            Alpine.store('previewUpdating', false);
+            Alpine.store('previewError', '');
+            frameSelectionPending = false;
+            updatePreviewFrameButtons();
+            updateUpscaledPreviewLabel(event.data.data.outputResolution);
+            updateEstimatedTime(event.data.data.renderTimeMs);
+        }
+    } else if (event.data.cmd === 'previewError') {
+        if (event.data.data.requestId === previewRequestId) {
+            Alpine.store('previewUpdating', false);
+            Alpine.store('previewError', event.data.data.message);
+            frameSelectionPending = false;
+            updatePreviewFrameButtons();
+        }
     } else if (event.data.cmd === 'isSupported') {
         const supported = event.data.data;
 
@@ -439,6 +762,14 @@ worker.onmessage = function (event: MessageEvent<WorkerResponseMessage>) {
 
     } else if (event.data.cmd === 'error') {
         showError(event.data.data);
+
+    } else if (event.data.cmd === 'imageFinished') {
+        Alpine.store('progress', 100);
+        Alpine.store('target', 'blob');
+        Alpine.store('download_url', URL.createObjectURL(event.data.data));
+        imageBitmap?.close();
+        imageBitmap = null;
+        Alpine.store('state', 'complete');
 
     } else if (event.data.cmd === 'eta') {
         Alpine.store('eta', event.data.data);
@@ -468,31 +799,87 @@ worker.addEventListener('messageerror', () => {
  * Switch to a different upscaling network
  */
 async function updateNetwork(): Promise<void> {
-    const bitmap = await createImageBitmap(video);
-
-    worker.postMessage({
-        cmd: 'network',
-        data: {
-            ...getSelectedNetwork(),
-            bitmap,
+    const requestId = ++previewRequestId;
+    const outputResolution = getOutputResolution();
+    const previewResolution = getPreviewResolution();
+    Alpine.store('previewUpdating', true);
+    Alpine.store('previewError', '');
+    updatePreviewFrameButtons();
+    try {
+        const crop = getPreviewCrop();
+        const bitmap = await createPreviewBitmap(crop);
+        if (requestId !== previewRequestId) {
+            bitmap.close();
+            return;
         }
-    } satisfies WorkerRequestMessage);
+        worker.postMessage({
+            cmd: 'network',
+            data: { ...getSelectedNetwork(), bitmap, outputResolution, previewResolution, requestId }
+        } satisfies WorkerRequestMessage, [bitmap]);
+    } catch (error) {
+        if (requestId === previewRequestId) {
+            Alpine.store('previewUpdating', false);
+            Alpine.store('previewError', error instanceof Error ? error.message : String(error));
+            frameSelectionPending = false;
+            updatePreviewFrameButtons();
+        }
+    }
 }
 
-function getOutputResolution(): { width: number; height: number } {
+function queuePreviewRefresh(): void {
+    const requestId = ++previewRequestId;
+    const outputResolution = getOutputResolution();
+    const previewResolution = getPreviewResolution();
+    Alpine.store('previewUpdating', true);
+    Alpine.store('previewError', '');
+    updatePreviewFrameButtons();
+
+    const crop = getPreviewCrop();
+    void createPreviewBitmap(crop).then(bitmap => {
+        if (requestId !== previewRequestId) {
+            bitmap.close();
+            return;
+        }
+        worker.postMessage({
+            cmd: 'preview',
+            data: { bitmap, outputResolution, previewResolution, requestId }
+        } satisfies WorkerRequestMessage, [bitmap]);
+    }).catch(error => {
+        if (requestId === previewRequestId) {
+            Alpine.store('previewUpdating', false);
+            Alpine.store('previewError', error instanceof Error ? error.message : String(error));
+            frameSelectionPending = false;
+            updatePreviewFrameButtons();
+        }
+    });
+}
+
+function getOutputResolution(): Resolution {
+    const source = getInputDimensions();
+    if (!source) return { width: 2, height: 2 };
+    if (isImage) return { width: source.width * imageScale, height: source.height * imageScale };
     const height = outputHeight;
-    const width = Math.max(2, Math.round((video.videoWidth / video.videoHeight * height) / 2) * 2);
+    const width = Math.max(2, Math.round((source.width / source.height * height) / 2) * 2);
     return { width, height };
 }
 
 function refreshOutputEstimate(): void {
-    if (!video) return;
+    const source = getInputDimensions();
+    if (!source) return;
     const { width, height } = getOutputResolution();
-    const estimatedSize = (getBitrate() / 8 + 128 / 8) * video.duration;
     Alpine.store('outputWidth', width);
     Alpine.store('outputHeight', height);
-    Alpine.store('size', humanFileSize(estimatedSize));
-    Alpine.store('target', estimatedSize > MAX_FILE_BLOB_SIZE ? 'writer' : 'blob');
+    if (isImage) {
+        Alpine.store('target', 'blob');
+        return;
+    }
+    if (!video) return;
+    const conservativeSize = (getBitrate() / 8 + 128 / 8) * video.duration;
+    const outputPixelRatio = (width * height) / (source.width * source.height);
+    // Heuristic calibrated from the supplied 720p-to-4K example; actual H.264 size varies by content.
+    const estimatedSize = inputFileSize * Math.pow(outputPixelRatio, 0.66);
+    Alpine.store('size', humanFileSize(estimatedSize, true));
+    Alpine.store('target', conservativeSize > MAX_FILE_BLOB_SIZE ? 'writer' : 'blob');
 }
 //===================  Process ===========================
 
@@ -500,24 +887,39 @@ function refreshOutputEstimate(): void {
  * Start the video upscaling process
  */
 async function initRecording(): Promise<void> {
+    if (isImage && imageBitmap) {
+        try {
+            const bitmap = await createImageBitmap(imageBitmap);
+            Alpine.store('progress', 0);
+            Alpine.store('eta', 'Upscaling image on this device…');
+            Alpine.store('state', 'processing');
+            worker.postMessage({ cmd: 'processImage', bitmap, outputResolution: getOutputResolution() } satisfies WorkerRequestMessage, [bitmap]);
+        } catch (error) {
+            showError(error instanceof Error ? error.message : String(error), 'Could not start image upscale');
+        }
+        return;
+    }
+
+    if (!video || !inputFileHandle) return showError('No video is ready to upscale.');
     Alpine.store('state', 'loading');
-
-    const estimated_size = (getBitrate() / 8 + 128 / 8) * video.duration; // Output video plus audio
-
+    const estimatedSize = (getBitrate() / 8 + 128 / 8) * video.duration;
     let outputHandle: FileSystemFileHandle | undefined;
-
-    // Max Blob size - 10 MB (for testing, should be much higher in production)
-    if (estimated_size > MAX_FILE_BLOB_SIZE) {
+    if (estimatedSize > MAX_FILE_BLOB_SIZE) {
+        if (!window.showSaveFilePicker) {
+            Alpine.store('state', 'preview');
+            return showError('This video is too large for a browser download, and this browser cannot save directly to disk.');
+        }
         try {
             outputHandle = await showFilePicker();
-        } catch (e) {
-            console.warn("User aborted request");
-            return Alpine.store('state', 'preview');
+        } catch (error) {
+            Alpine.store('state', 'preview');
+            if (error instanceof DOMException && error.name === 'AbortError') return;
+            return showError(error instanceof Error ? error.message : String(error), 'Could not choose output file');
         }
     }
 
     worker.postMessage({
-        cmd: "process",
+        cmd: 'process',
         inputHandle: inputFileHandle,
         outputHandle,
         outputResolution: getOutputResolution(),
@@ -528,9 +930,12 @@ async function initRecording(): Promise<void> {
 /**
  * Display error message to user
  */
-function showError(message: string): void {
+function showError(message: string, title = isImage ? 'Couldn’t finish this image' : 'Couldn’t finish this video'): void {
+    imageBitmap?.close();
+    imageBitmap = null;
     Alpine.store('state', 'error');
     Alpine.store('error', message);
+    Alpine.store('errorTitle', title);
 }
 
 /**

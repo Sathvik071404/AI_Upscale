@@ -8,11 +8,20 @@ export interface Resolution {
   height: number;
 }
 
+export interface PreviewCrop {
+  x: number;
+  y: number;
+  width: number;
+  height: number;
+}
+
 // Messages sent FROM main thread TO worker
 export type WorkerRequestMessage =
   | { cmd: 'isSupported' }
   | { cmd: 'init'; data: InitData }
   | { cmd: 'network'; data: NetworkData }
+  | { cmd: 'preview'; data: PreviewData }
+  | { cmd: 'processImage'; bitmap: ImageBitmap; outputResolution: Resolution }
   | { cmd: 'process'; inputHandle: FileSystemFileHandle; outputHandle?: FileSystemFileHandle; outputResolution: Resolution; wasmFilePath: string }
   | { cmd: 'pause' }
   | { cmd: 'resume' };
@@ -22,6 +31,9 @@ export interface InitData {
   upscaled: OffscreenCanvas;
   original: OffscreenCanvas;
   resolution: Resolution;
+  outputResolution: Resolution;
+  previewResolution: Resolution;
+  previewCrop: PreviewCrop;
   name: string;
   weights?: any;
   weightsUrl?: string;
@@ -32,15 +44,28 @@ export interface NetworkData {
   bitmap: ImageBitmap;
   weights?: any;
   weightsUrl?: string;
+  outputResolution: Resolution;
+  previewResolution: Resolution;
+  requestId: number;
+}
+
+export interface PreviewData {
+  bitmap: ImageBitmap;
+  outputResolution: Resolution;
+  previewResolution: Resolution;
+  requestId: number;
 }
 
 // Messages sent FROM worker TO main thread
 export type WorkerResponseMessage =
-  | { cmd: 'ready' }
+  | { cmd: 'ready'; data: { renderTimeMs: number; outputResolution: Resolution } }
+  | { cmd: 'previewed'; data: { renderTimeMs: number; outputResolution: Resolution; requestId: number } }
+  | { cmd: 'previewError'; data: { message: string; requestId: number } }
   | { cmd: 'isSupported'; data: boolean }
   | { cmd: 'progress'; data: number }
   | { cmd: 'eta'; data: string }
   | { cmd: 'process' }
+  | { cmd: 'imageFinished'; data: Blob }
   | { cmd: 'error'; data: string }
   | { cmd: 'finished'; data: Blob | null }
   | { cmd: 'paused' }

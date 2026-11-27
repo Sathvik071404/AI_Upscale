@@ -5,6 +5,7 @@ import type {
   WorkerResponseMessage,
   InitData,
   NetworkData,
+  PreviewData,
   Resolution
 } from './types/worker-messages';
 
@@ -14,6 +15,7 @@ import pipelineProcessor from './processors/pipeline-processor';
 
 // Worker state
 let gpu: any | false;
+let gpuInitialization: Promise<any | false> | null = null;
 let websr: WebSR;
 let upscaled_canvas: OffscreenCanvas;
 let original_canvas: OffscreenCanvas;
@@ -23,6 +25,11 @@ let networkName: string;
 let pauseLock: Promise<void> | null = null;
 let resolvePause: (() => void) | null = null;
 let networkSwitch: Promise<void> = Promise.resolve();
+
+function initializeGPU(): Promise<any | false> {
+  gpuInitialization ??= WebSR.initWebGPU();
+  return gpuInitialization;
+}
 
 async function loadWeights(weights: any, weightsUrl?: string): Promise<any> {
   if (!weightsUrl) return weights;
@@ -35,7 +42,7 @@ async function loadWeights(weights: any, weightsUrl?: string): Promise<any> {
  * Check if WebGPU is supported in this environment
  */
 async function isSupported(): Promise<void> {
-  gpu = await WebSR.initWebGPU();
+  gpu = await initializeGPU();
 
   postMessage({
     cmd: 'isSupported',
@@ -46,17 +53,16 @@ async function isSupported(): Promise<void> {
 /**
  * Initialize the worker with canvases and create WebSR instance
  */
-async function init(config: InitData): Promise<void> {
-  if (!gpu) {
-    gpu = await WebSR.initWebGPU();
-  }
+async function init(config: InitData): Promise<number> {
+  gpu = await initializeGPU();
   if (!gpu) throw new Error('WebGPU is not available');
 
   const modelWeights = await loadWeights(config.weights, config.weightsUrl);
   websr = new WebSR({
     network_name: config.name as any,
     weights: modelWeights,
-    resolution: config.resolution,
+    resolution: config.previewCrop,
+    outputResolution: config.previewResolution,
     gpu: gpu,
     canvas: config.upscaled as any // OffscreenCanvas is valid but types may be strict
   });
@@ -68,27 +74,59 @@ async function init(config: InitData): Promise<void> {
 
   ctx = original_canvas.getContext('bitmaprenderer');
 
-  const bitmap2 = await createImageBitmap(config.bitmap, {
-    resizeHeight: config.resolution.height * 2,
-    resizeWidth: config.resolution.width * 2,
-  });
-
-  await websr.render(config.bitmap as any);
-
-  if (ctx) {
-    ctx.transferFromImageBitmap(bitmap2);
+  const renderStarted = performance.now();
+  try {
+    const bitmap2 = await createImageBitmap(config.bitmap, {
+      resizeHeight: config.bitmap.height * 2,
+      resizeWidth: config.bitmap.width * 2,
+    });
+    if (ctx) ctx.transferFromImageBitmap(bitmap2);
+    else bitmap2.close();
+    await websr.render(config.bitmap as any);
+  } finally {
+    config.bitmap.close();
   }
+  return performance.now() - renderStarted;
 }
 
 /**
  * Switch to a different AI upscaling network
  */
-async function switchNetwork(data: NetworkData): Promise<void> {
-  const modelWeights = await loadWeights(data.weights, data.weightsUrl);
-  websr.switchNetwork(data.name as any, modelWeights);
-  networkName = data.name;
+async function switchNetwork(data: NetworkData): Promise<number> {
+  try {
+    const modelWeights = await loadWeights(data.weights, data.weightsUrl);
+    websr.switchNetwork(data.name as any, modelWeights);
+    websr.setOutputResolution(data.previewResolution);
+    networkName = data.name;
 
-  await websr.render(data.bitmap as any);
+    const renderStarted = performance.now();
+    await drawOriginal(data.bitmap);
+    await websr.render(data.bitmap as any);
+    return performance.now() - renderStarted;
+  } finally {
+    data.bitmap.close();
+  }
+}
+
+async function renderPreview(data: PreviewData): Promise<number> {
+  websr.setOutputResolution(data.previewResolution);
+  try {
+    await drawOriginal(data.bitmap);
+    const renderStarted = performance.now();
+    await websr.render(data.bitmap);
+    return performance.now() - renderStarted;
+  } finally {
+    data.bitmap.close();
+  }
+}
+
+async function drawOriginal(bitmap: ImageBitmap): Promise<void> {
+  const original = await createImageBitmap(bitmap, {
+    resizeWidth: bitmap.width * 2,
+    resizeHeight: bitmap.height * 2,
+  });
+  if (ctx) ctx.transferFromImageBitmap(original);
+  else original.close();
 }
 
 
@@ -107,12 +145,59 @@ self.onmessage = async function (event: MessageEvent<WorkerRequestMessage>) {
   switch (event.data.cmd) {
     case 'init':
       try {
-        await init(event.data.data);
-        postMessage({ cmd: 'ready' } satisfies WorkerResponseMessage);
+        const renderTimeMs = await init(event.data.data);
+        postMessage({ cmd: 'ready', data: { renderTimeMs, outputResolution: event.data.data.outputResolution } } satisfies WorkerResponseMessage);
       } catch (error) {
         postMessage({ cmd: 'error', data: error instanceof Error ? error.message : String(error) } satisfies WorkerResponseMessage);
       }
       break;
+
+    case 'preview': {
+      const data = event.data.data;
+      let renderTimeMs = 0;
+      networkSwitch = networkSwitch.catch(() => undefined).then(async () => {
+        renderTimeMs = await renderPreview(data);
+      }).then(() => {
+        postMessage({
+          cmd: 'previewed',
+          data: { renderTimeMs, outputResolution: data.outputResolution, requestId: data.requestId }
+        } satisfies WorkerResponseMessage);
+      }).catch(error => {
+        postMessage({
+          cmd: 'previewError',
+          data: { message: error instanceof Error ? error.message : String(error), requestId: data.requestId }
+        } satisfies WorkerResponseMessage);
+      });
+      await networkSwitch;
+      break;
+    }
+
+    case 'processImage': {
+      try {
+        await networkSwitch;
+        websr.setOutputResolution(event.data.outputResolution);
+        await websr.render(event.data.bitmap, (done, total) => {
+          postMessage({ cmd: 'progress', data: Math.round(done / total * 100) } satisfies WorkerResponseMessage);
+        });
+        const snapshot = await createImageBitmap(upscaled_canvas);
+        try {
+          await gpu.queue.onSubmittedWorkDone();
+          const resultCanvas = new OffscreenCanvas(snapshot.width, snapshot.height);
+          const resultContext = resultCanvas.getContext('2d');
+          if (!resultContext) throw new Error('Could not create a readable image output canvas');
+          resultContext.drawImage(snapshot, 0, 0);
+          const blob = await resultCanvas.convertToBlob({ type: 'image/png' });
+          postMessage({ cmd: 'imageFinished', data: blob } satisfies WorkerResponseMessage);
+        } finally {
+          snapshot.close();
+        }
+      } catch (error) {
+        postMessage({ cmd: 'error', data: error instanceof Error ? error.message : String(error) } satisfies WorkerResponseMessage);
+      } finally {
+        event.data.bitmap.close();
+      }
+      break;
+    }
 
     case 'isSupported':
       await isSupported();
@@ -158,8 +243,15 @@ self.onmessage = async function (event: MessageEvent<WorkerRequestMessage>) {
     case 'network':
       try {
         const data = event.data.data;
-        networkSwitch = networkSwitch.catch(() => undefined).then(() => switchNetwork(data));
+        let renderTimeMs = 0;
+        networkSwitch = networkSwitch.catch(() => undefined).then(async () => {
+          renderTimeMs = await switchNetwork(data);
+        });
         await networkSwitch;
+        postMessage({
+          cmd: 'previewed',
+          data: { renderTimeMs, outputResolution: data.outputResolution, requestId: data.requestId }
+        } satisfies WorkerResponseMessage);
       } catch (error) {
         postMessage({ cmd: 'error', data: error instanceof Error ? error.message : String(error) } satisfies WorkerResponseMessage);
       }

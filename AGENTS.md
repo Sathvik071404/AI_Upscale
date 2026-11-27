@@ -1,0 +1,120 @@
+# Upscale Studio — Agent Guide
+
+## Project
+
+This is a local-first image and video upscaler for desktop browsers. It runs selected WebSR models with WebGPU in a worker, exports still images as PNG, and exports videos as H.264 MP4. Media and model assets are processed locally in the browser; there is no cloud processing path.
+
+## Main files
+
+- `src/index.html` — upload, editor, settings, progress, and download UI.
+- `src/index.css` — app styles. This stylesheet is mostly concatenated; add focused overrides at the end unless a broader cleanup is needed.
+- `src/index.ts` — file selection, preview, comparison slider, settings, worker messages, and save flow.
+- `src/worker.ts` — WebGPU/model setup and worker message routing.
+- `src/processors/pipeline-processor.ts` — decode, model inference, output scaling, audio/video muxing, pause handling, and streaming output.
+- `src/processors/mediabunny-processor.ts` and `src/processors/in-memory-storage.ts` — media processing/storage helpers.
+- `src/types/worker-messages.ts` — worker protocol types.
+- `src/weights/` — locally bundled Anime4K, WebSR, and Real-ESRGAN model weights.
+- `webpack.config.js` — build setup; copies model weights and `web-demuxer.wasm` into `dist/`.
+- `docs/original-upscaler-research.md` — public evidence about the reference site's models and limits of what could be confirmed.
+
+## Run and build
+
+Requires Node.js 20+ and a current desktop Chrome or Edge with WebGPU and the File System Access API. WebCodecs is required for video export.
+
+```powershell
+npm ci
+npm run serve
+npm run type-check
+npm run build
+```
+
+The development server prints its local URL (usually `http://localhost:8080`).
+
+## Current behavior
+
+- Input is a browser-decodable image or MP4 video. Images export as PNG at 2× or 4×; the selected image output's longest edge is limited to 8192 pixels, and 4× is disabled when it would exceed that limit. Videos export as H.264 MP4.
+- The native file picker defaults to MP4 videos and has a separate image filter; its all-files option is excluded.
+- Unsupported file types and unsupported video formats receive a visible error state. Videos are previewed from a local object URL, without first copying the entire file into an ArrayBuffer.
+- Sharpen selects the Anime4K real-life CNN weights. Detail Lite and Balanced use bundled WebSR GAN-S/GAN-M weights; Detail Max uses bundled Real-ESRGAN x4v3 weights.
+- Each decoded frame gets one selected model inference pass. GAN calibration uses up to the first three decoded frames. The processor preserves each frame's timestamp and duration while scaling it to the selected output dimensions.
+- The desktop editor uses a two-column layout: comparison preview on the left and controls on the right. The comparison stage keeps the source aspect ratio as the viewport changes. Tablet and mobile layouts stack the preview above the controls.
+- The comparison preview shows a movable crop selected in a full-frame navigator inset. The longest preview output edge is capped at 640 pixels: the source crop shrinks as output scale rises and grows as it falls, reaching the whole source when that fits. Resolution/model/crop changes re-render only the crop through the worker; export still processes full video frames in `src/processors/pipeline-processor.ts`. During processing and completion, the preview switches to the full upscaled result and hides the crop navigator, split control, and preview hint.
+- Video preview offers five evenly spaced thumbnail frames across the clip. Selecting one seeks to that timestamp and re-renders the comparison crop there.
+- During editing, the intro, help steps, and footer are hidden to keep the workspace within the desktop viewport. The initial upload screen grows with its content so the upload button remains visible; narrower screens can scroll normally.
+- The interface uses a black, white, and gray palette. File-picker cancellation is silent, while unsupported file APIs and other picker/load errors are shown in the UI.
+- The storage estimate is a content-size heuristic based on the input file size and output-to-input pixel ratio, calibrated to the supplied 720p-to-4K example. The large-file save-path threshold still uses the existing conservative bitrate estimate. The pre-export time estimate extrapolates crop render time to full-frame area, assumes roughly 30 fps, and applies a broad 8–12× pipeline allowance; it is a rough range until local full-export benchmarks exist. The live ETA replaces it during processing.
+- H.265, VP9, AV1, and non-MP4 export choices are visible but disabled in this build. Output resolutions above the model's 2× output are resized in the browser; they are not additional AI passes.
+
+## Invariants to preserve
+
+- Keep input images/video, intermediate frames, model inference, and output local to the user's browser/device.
+- In preview state, keep the comparison split synchronized: original on the left, upscaled on the right, controlled by the draggable range input. In export/paused/complete states, show the full upscaled frame without the crop or comparison controls.
+- Preserve source frame timestamps and durations. Do not independently renumber frames or flush the encoder for every frame; those changes previously caused visible artifacts or broken video output.
+- Respect backpressure and release frame, bitmap, and GPU resources as the pipeline advances. Avoid accumulating every decoded/upscaled frame in memory.
+- Keep model weights and demuxer WASM locally packaged; the app must not depend on a remote model/WASM fetch at run time.
+- Keep unavailable codecs and cloud processing clearly disabled until implemented.
+
+## Recent work
+
+- Implemented the frame-by-frame browser pipeline with timestamp/duration preservation, bounded decode/inference flow, pause/resume, and MP4 output.
+- Added bundled WebSR GAN and Real-ESRGAN detail models and model-size selection. See `docs/original-upscaler-research.md` before changing model claims or trying to match undocumented upstream behavior.
+- Fixed local worker loading of the demuxer WASM and packaged model assets.
+- Reworked the comparison preview into a draggable original/upscaled split.
+- Reflowed the editor into a desktop two-column layout and hid secondary intro/help content while a video is being edited. Added responsive stacking for smaller screens.
+- Fixed the landing view's fixed-height clipping and surfaced file-picker failures; changed the UI theme to monochrome.
+- Updated the preview to honor the selected output size, added device-based time estimation, and replaced the displayed size estimate without changing the processor.
+
+## Latest UI update and verification (2026-11-27)
+
+- Files changed: `src/index.html`, `src/index.css`, `src/index.ts`, `src/worker.ts`, and `src/types/worker-messages.ts`; updated this guide. `src/processors/pipeline-processor.ts` was not changed.
+- The landing page now grows to fit the upload card, picker/load errors are visible, and the app theme is monochrome. The preview follows the selected output dimensions and shows its measured render-time estimate beside the sample-calibrated storage estimate.
+- `npm run type-check` and `npm run build` passed. Webpack reported old Browserslist data; it did not prevent the build. `git diff -- src/processors/pipeline-processor.ts` was empty.
+- No browser preview at 4K, full video export, or output-quality comparison was run. Check the preview in Chrome and test a full export before treating the new render-size update as GPU-verified.
+- Future work: update this section with each task's behavior, files touched, checks run, known limits, and useful next steps. Revisit `docs/original-upscaler-research.md` when investigating exact reference-site model behavior; the deployed production pipeline is not fully confirmed.
+
+## Crop preview and timing update (2026-11-27)
+
+- Files changed: `src/index.html`, `src/index.css`, `src/index.ts`, `src/worker.ts`, and `src/types/worker-messages.ts`; updated this guide. `src/processors/pipeline-processor.ts` remains unchanged.
+- Added a full-frame navigator inset with a draggable, keyboard-movable crop box. The default crop covers half the source width and height. The original/upscaled comparison shows that crop; only it is rendered by WebSR. Preview output dimensions scale with the selected output dimensions, while export continues to process full-resolution frames.
+- The time estimate displays a range based on preview inference, source duration, an assumed 30 fps, and an 8–12× allowance for decode/encode/pipeline overhead. This is deliberately rough and should be replaced with timing calibrated from this app's full exports when such measurements are available.
+- `npm run type-check`, `npm run build`, and `git diff --check` passed. Webpack reported stale Browserslist data, which did not block the build. `git diff -- src/processors/pipeline-processor.ts` was empty.
+- No browser interaction, 4K GPU preview, or full video export was run. Verify crop dragging, keyboard movement, each output-size setting, and export on a supported Chrome/Edge GPU before relying on device behavior.
+
+## Preview display fix and live reference notes (2026-11-27)
+
+- The overview canvas was accidentally matched by the broad comparison-canvas CSS rule, stretching a corner of the full frame into the inset. The video-canvas selector is now limited to the original/upscaled panes.
+- The initial seek now completes before drawing the navigator and scheduling the crop preview, so the overview and comparison start from the same video frame. Preview setup is scheduled on the next animation frame after seeking, and initialization failures reach the error panel instead of leaving the loading panel stuck.
+- Export, paused, and complete states now show only the full upscaled canvas; the navigator, crop box, before/after split, labels, and preview hint are hidden. The underlying processor remains unchanged.
+- The live reference FAQ says video output can be selected up to 4K and that a lower effective source resolution may be used internally while preserving the requested output dimensions. It lists Sharpen/Detail models, Fast/Balanced/Quality choices, and output codec/container controls. The public GitHub `main` source is older than the deployed settings UI, so use the FAQ and live page for current product behavior: [FAQ](https://free.upscaler.video/faq/), [source repository](https://github.com/sb2702/free-ai-video-upscaler).
+- `npm run type-check`, `npm run build`, and `git diff --check` passed after these display fixes. No live UI/GPU export check was run. `src/processors/pipeline-processor.ts` remains unchanged.
+
+## Image upload and adaptive preview update (2026-11-28)
+
+- Files changed: `src/index.html`, `src/index.css`, `src/index.ts`, `src/worker.ts`, and `src/types/worker-messages.ts`; updated this guide. `src/processors/pipeline-processor.ts` remains unchanged.
+- The loader validates file type and shows a visible error for unsupported files. Browser-decodable images use a worker `ImageBitmap` path and download as PNG at 2× or 4×. The 4× option is disabled if the output would exceed 8K on either edge; inputs too large for 2× show an error. MP4 video export remains on its existing processor path.
+- Video preview now uses an object URL instead of reading and copying the complete video into memory before playback. The selected navigator crop is used for the preview; the full source image or video is still processed for the output.
+- Rechecked the live reference: its home page accepts video or image files, its image page offers 2× and 4×, and its FAQ says image output can reach 8K depending on device limits: [home page](https://free.upscaler.video/), [image upscaler](https://free.upscaler.video/image-upscaler/), [FAQ](https://free.upscaler.video/faq/). Its deployed client code sizes the crop from the selected scale and available display budget. This app uses a fixed 640-pixel longest-edge preview cap as a simple approximation, not the reference's exact viewport formula: [client code](https://free.upscaler.video/main.js).
+- `npm run type-check`, `npm run build`, and `git diff --check` passed. Webpack reported stale Browserslist data, but compiled successfully. `git diff -- src/processors/pipeline-processor.ts` is empty.
+- No browser interaction or GPU image/video export was run. Verify image formats, 2×/4× output, crop dragging at each video resolution, and a full export in Chrome/Edge; large 8K outputs can still exceed device memory.
+
+## Image readback, video frame selection, and picker filters (2026-11-28)
+
+- Files changed: `src/index.html`, `src/index.css`, `src/index.ts`, and `src/worker.ts`; updated this guide. `src/processors/pipeline-processor.ts` remains unchanged.
+- Image export now draws the completed WebGPU canvas into a separate 2D `OffscreenCanvas` before `convertToBlob`, avoiding direct PNG readback from the WebGPU canvas that failed on the user's device.
+- Video preview has five evenly spaced, timestamped thumbnails. Selecting one seeks the local video and refreshes the before/after preview. Thumbnail seeks wait until the worker has received the initial preview bitmap, so thumbnail generation cannot replace that first frame.
+- The native picker defaults to MP4 video and offers a separate image filter; the all-files filter is disabled. Unsupported type checks remain in the loader.
+- `npm run type-check`, `npm run build`, and `git diff --check` passed. Webpack only reported old Browserslist data. No browser-side image readback, video thumbnail interaction, or GPU export was run; verify these in Chrome/Edge. Device or browser GPU readback limitations remain possible.
+
+## Image export readback and 4K model selection (2026-11-28)
+
+- `src/worker.ts` snapshots the WebGPU canvas with `createImageBitmap` and encodes that snapshot through a 2D `OffscreenCanvas` for PNG downloads, using the video frame snapshot mechanism. Capture the bitmap before awaiting GPU queue completion; see the follow-up below. `src/processors/pipeline-processor.ts` remains unchanged.
+- Selecting 4K video output automatically selects Detail Max (Real-ESRGAN x4), updates the model and quality controls, and switches the worker network so the preview and later export use that model. The model hint explains the automatic selection.
+- `npm run type-check`, `npm run build`, and `git diff --check` passed. Webpack reported stale Browserslist data, but compiled successfully. `src/processors/pipeline-processor.ts` has no changes.
+- No GPU browser export was run in this change. Verify a downloaded image is nonblank and inspect a 4K preview/export in Chrome or Edge with WebGPU; the fix follows the existing video snapshot path but remains device-unverified.
+
+## Model selection and image snapshot timing (2026-11-28)
+
+- Image export now snapshots the rendered WebGPU canvas before waiting for the GPU queue, matching `renderAndSnapshot()` in `src/processors/pipeline-processor.ts`; only then does it copy the snapshot into a 2D canvas and encode PNG.
+- New sessions start at Detail Balanced (WebSR GAN-M). Selecting 4K video switches to Detail Max (Real-ESRGAN x4). Images use GAN-M at 2× and Real-ESRGAN x4 at 4×, so the scale selector changes both the model and output dimensions.
+- The preview still caps its output crop to 640 pixels. WebSR applies arbitrary output sizes by resampling the model result, so 1440p and 4K exports can share the same model if Max is manually selected for both. The 4K control now visibly switches from the Balanced default to Max.
+- No browser/GPU output was available for direct inspection in this turn. `src/processors/pipeline-processor.ts` remains unchanged.
