@@ -15,6 +15,8 @@ export interface PreviewCrop {
   height: number;
 }
 
+export type ImageModel = 'general' | 'anime';
+
 // Messages sent FROM main thread TO worker
 export type WorkerRequestMessage =
   | { cmd: 'isSupported' }

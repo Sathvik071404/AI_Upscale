@@ -1,5 +1,5 @@
 import Alpine from 'alpinejs';
-import type { PreviewCrop, Resolution, WorkerRequestMessage, WorkerResponseMessage } from './types/worker-messages';
+import type { ImageModel, PreviewCrop, Resolution, WorkerRequestMessage, WorkerResponseMessage } from './types/worker-messages';
 
 import 'bootstrap';
 import 'bootstrap/dist/css/bootstrap.min.css';
@@ -13,10 +13,16 @@ const PREVIEW_FRAME_COUNT = 5;
 
 // Web Worker for local image and video processing
 const worker = new Worker(new URL('./worker.ts', import.meta.url));
+let imageWorker: Worker | null = null;
+let imageWorkerInitialized = false;
 
 // Canvas and video elements
 let upscaled_canvas: HTMLCanvasElement;
 let original_canvas: HTMLCanvasElement;
+let videoUpscaledCanvas: HTMLCanvasElement;
+let videoOriginalCanvas: HTMLCanvasElement;
+let imageUpscaledCanvas: HTMLCanvasElement;
+let imageOriginalCanvas: HTMLCanvasElement;
 let video: HTMLVideoElement;
 let imageBitmap: ImageBitmap | null = null;
 let imageDimensions: Resolution | null = null;
@@ -31,6 +37,7 @@ let size: NetworkSize = 'medium';
 let modelType: ModelType = 'detail';
 let outputHeight = 1440;
 let imageScale: 2 | 4 = 2;
+let imageModel: ImageModel = 'general';
 let compareHeight = 460;
 let compareWidth = 0;
 
@@ -111,6 +118,7 @@ declare global {
         switchNetworkStyle: (el: HTMLInputElement) => Promise<void>;
         setOutputResolution: (height: string) => void;
         setImageScale: (scale: string) => void;
+        setImageModel: (model: string) => void;
         selectPreviewFrame: (index: number) => Promise<void>;
         setCompareSplit: (value: string) => void;
         showSaveFilePicker: (options?: any) => Promise<FileSystemFileHandle>;
@@ -120,6 +128,30 @@ declare global {
 }
 
 document.addEventListener("DOMContentLoaded", index);
+
+function initializeThemeToggle(): void {
+    const button = document.getElementById('theme-toggle');
+    if (!button) return;
+
+    let theme: 'dark' | 'light' = 'dark';
+    try {
+        if (localStorage.getItem('upscale-studio-theme') === 'light') theme = 'light';
+    } catch { }
+
+    const applyTheme = (nextTheme: 'dark' | 'light'): void => {
+        document.documentElement.dataset.theme = nextTheme;
+        button.setAttribute('aria-label', `Switch to ${nextTheme === 'dark' ? 'light' : 'dark'} mode`);
+        button.querySelector('.theme-toggle-icon')!.textContent = nextTheme === 'dark' ? '☼' : '☾';
+        button.querySelector('.theme-toggle-label')!.textContent = nextTheme === 'dark' ? 'Light mode' : 'Dark mode';
+        document.querySelector('meta[name="theme-color"]')?.setAttribute('content', nextTheme === 'dark' ? '#070b13' : '#eef8fc');
+        try {
+            localStorage.setItem('upscale-studio-theme', nextTheme);
+        } catch { }
+    };
+
+    applyTheme(theme);
+    button.addEventListener('click', () => applyTheme(document.documentElement.dataset.theme === 'dark' ? 'light' : 'dark'));
+}
 
 //===================  Initial Load ===========================
 
@@ -137,14 +169,19 @@ async function index(): Promise<void> {
     Alpine.store('previewCropDescription', '');
     Alpine.store('isImage', false);
     Alpine.store('imageScale', imageScale);
+    Alpine.store('imageModel', imageModel);
+    Alpine.store('imageModelHint', 'RealESRGAN_x4plus · full-strength general image model.');
     Alpine.store('imageCan4x', true);
     Alpine.store('errorTitle', 'Couldn’t process this file');
 
+    initializeThemeToggle();
     Alpine.start();
     document.body.style.display = "block";
 
-    upscaled_canvas = document.getElementById("upscaled") as HTMLCanvasElement;
-    original_canvas = document.getElementById('original') as HTMLCanvasElement;
+    videoUpscaledCanvas = document.getElementById('upscaled') as HTMLCanvasElement;
+    videoOriginalCanvas = document.getElementById('original') as HTMLCanvasElement;
+    imageUpscaledCanvas = document.getElementById('image-upscaled') as HTMLCanvasElement;
+    imageOriginalCanvas = document.getElementById('image-original') as HTMLCanvasElement;
 
     if (!window.showOpenFilePicker) return showUnsupported("File Open System API");
 
@@ -158,6 +195,7 @@ async function index(): Promise<void> {
     window.switchNetworkStyle = switchNetworkStyle;
     window.setOutputResolution = setOutputResolution;
     window.setImageScale = setImageScale;
+    window.setImageModel = setImageModel;
     window.selectPreviewFrame = selectPreviewFrame;
     window.setCompareSplit = (value: string) => {
         const split = Number(value);
@@ -210,9 +248,9 @@ function fitComparison(): void {
 function updateUpscaledPreviewLabel(outputResolution: Resolution): void {
     const label = document.getElementById('compare-after-label');
     const resolutionLabel = isImage
-        ? `${imageScale}× Image`
+        ? `${imageScale}× ${imageModel === 'anime' ? 'Anime' : 'General'} AI`
         : outputResolution.height >= 2160 ? '4K' : `${outputResolution.height}p`;
-    if (label) label.textContent = `${resolutionLabel} ${modelType === 'detail' ? 'Detail' : 'Sharpen'} Preview`;
+    if (label) label.textContent = `${resolutionLabel} ${isImage ? 'Preview' : `${modelType === 'detail' ? 'Detail' : 'Sharpen'} Preview`}`;
 }
 
 function updateEstimatedTime(renderTimeMs: number): void {
@@ -418,7 +456,10 @@ async function loadFile(fileHandle: FileSystemFileHandle): Promise<void> {
         Alpine.store('isImage', true);
         imageScale = 2;
         Alpine.store('imageScale', imageScale);
-        selectModel('detail', 'medium');
+        imageModel = 'general';
+        Alpine.store('imageModel', imageModel);
+        Alpine.store('imageModelHint', 'RealESRGAN_x4plus · full-strength general image model.');
+        (document.getElementById('image-model-general') as HTMLInputElement).checked = true;
         try {
             imageBitmap?.close();
             imageBitmap = await createImageBitmap(file);
@@ -465,15 +506,20 @@ async function setupPreview(): Promise<void> {
     const source = getInputDimensions();
     if (!source) throw new Error('The selected file did not contain readable image data.');
 
+    upscaled_canvas = isImage ? imageUpscaledCanvas : videoUpscaledCanvas;
+    original_canvas = isImage ? imageOriginalCanvas : videoOriginalCanvas;
+
     Alpine.store('width', source.width);
     Alpine.store('height', source.height);
     refreshOutputEstimate();
     const crop = getPreviewCrop();
     const previewResolution = getPreviewResolution();
-    upscaled_canvas.width = previewResolution.width;
-    upscaled_canvas.height = previewResolution.height;
-    original_canvas.width = crop.width * 2;
-    original_canvas.height = crop.height * 2;
+    if (!isImage || !imageWorkerInitialized) {
+        upscaled_canvas.width = previewResolution.width;
+        upscaled_canvas.height = previewResolution.height;
+        original_canvas.width = crop.width * 2;
+        original_canvas.height = crop.height * 2;
+    }
 
     const aspectRatio = source.width / source.height;
     const maxCompareWidth = Math.max(1, Math.min(860, window.innerWidth - 56));
@@ -622,6 +668,25 @@ async function initializePreviewWorker(): Promise<void> {
     const source = getInputDimensions()!;
     const crop = getPreviewCrop();
     const bitmap = await createPreviewBitmap(crop);
+    if (isImage) {
+        const imageProcessor = getImageWorker();
+        if (imageWorkerInitialized) {
+            imageProcessor.postMessage({
+                cmd: 'load',
+                data: { bitmap, model: imageModel, outputResolution: getOutputResolution(), previewResolution: getPreviewResolution() }
+            }, [bitmap]);
+        } else {
+            const upscaled = upscaled_canvas.transferControlToOffscreen();
+            const original = original_canvas.transferControlToOffscreen();
+            imageProcessor.postMessage({
+                cmd: 'init',
+                data: { bitmap, upscaled, original, model: imageModel, outputResolution: getOutputResolution(), previewResolution: getPreviewResolution() }
+            }, [bitmap, upscaled, original]);
+            imageWorkerInitialized = true;
+        }
+        return;
+    }
+
     const upscaled = upscaled_canvas.transferControlToOffscreen();
     const original = original_canvas.transferControlToOffscreen();
     worker.postMessage({
@@ -702,13 +767,22 @@ function setImageScale(scale: string): void {
     const previousFraction = getPreviewCropFraction();
     imageScale = nextScale;
     Alpine.store('imageScale', imageScale);
-    const modelChanged = selectModel('detail', imageScale === 4 ? 'large' : 'medium');
     resizePreviewCrop(previousFraction);
     refreshOutputEstimate();
     updateUpscaledPreviewLabel(getOutputResolution());
     updateCropDescription();
-    if (modelChanged) void updateNetwork();
-    else queuePreviewRefresh();
+    queuePreviewRefresh();
+}
+
+function setImageModel(model: string): void {
+    if (model !== 'general' && model !== 'anime') return;
+    imageModel = model;
+    Alpine.store('imageModel', imageModel);
+    Alpine.store('imageModelHint', imageModel === 'anime'
+        ? 'RealESRGAN_x4plus_anime_6B · tuned for anime and illustrations.'
+        : 'RealESRGAN_x4plus · full-strength general image model.');
+    updateUpscaledPreviewLabel(getOutputResolution());
+    void updateNetwork();
 }
 
 function drawNavigator(): void {
@@ -793,6 +867,41 @@ worker.addEventListener('messageerror', () => {
     showError('The video worker could not read a message. Please reload and try again.');
 });
 
+function getImageWorker(): Worker {
+    if (imageWorker) return imageWorker;
+    imageWorker = new Worker(new URL('./image-worker.ts', import.meta.url));
+    imageWorker.onmessage = function (event: MessageEvent<WorkerResponseMessage>) {
+        if (event.data.cmd === 'ready') {
+            Alpine.store('state', 'preview');
+            Alpine.store('previewUpdating', false);
+            updateUpscaledPreviewLabel(event.data.data.outputResolution);
+            requestAnimationFrame(fitComparison);
+        } else if (event.data.cmd === 'previewed' && event.data.data.requestId === previewRequestId) {
+            Alpine.store('previewUpdating', false);
+            Alpine.store('previewError', '');
+            updateUpscaledPreviewLabel(event.data.data.outputResolution);
+        } else if (event.data.cmd === 'previewError' && event.data.data.requestId === previewRequestId) {
+            Alpine.store('previewUpdating', false);
+            Alpine.store('previewError', event.data.data.message);
+        } else if (event.data.cmd === 'progress') {
+            Alpine.store('progress', event.data.data);
+            Alpine.store('state', 'processing');
+        } else if (event.data.cmd === 'imageFinished') {
+            Alpine.store('progress', 100);
+            Alpine.store('target', 'blob');
+            Alpine.store('download_url', URL.createObjectURL(event.data.data));
+            imageBitmap?.close();
+            imageBitmap = null;
+            Alpine.store('state', 'complete');
+        } else if (event.data.cmd === 'error') {
+            showError(event.data.data);
+        }
+    };
+    imageWorker.addEventListener('error', event => showError(event.message || 'The image worker stopped unexpectedly.'));
+    imageWorker.addEventListener('messageerror', () => showError('The image worker could not read a message. Please reload and try again.'));
+    return imageWorker;
+}
+
 
 
 /**
@@ -812,7 +921,8 @@ async function updateNetwork(): Promise<void> {
             bitmap.close();
             return;
         }
-        worker.postMessage({
+        if (isImage) getImageWorker().postMessage({ cmd: 'model', data: { bitmap, model: imageModel, outputResolution, previewResolution, requestId } }, [bitmap]);
+        else worker.postMessage({
             cmd: 'network',
             data: { ...getSelectedNetwork(), bitmap, outputResolution, previewResolution, requestId }
         } satisfies WorkerRequestMessage, [bitmap]);
@@ -840,7 +950,8 @@ function queuePreviewRefresh(): void {
             bitmap.close();
             return;
         }
-        worker.postMessage({
+        if (isImage) getImageWorker().postMessage({ cmd: 'preview', data: { bitmap, outputResolution, previewResolution, requestId } }, [bitmap]);
+        else worker.postMessage({
             cmd: 'preview',
             data: { bitmap, outputResolution, previewResolution, requestId }
         } satisfies WorkerRequestMessage, [bitmap]);
@@ -893,7 +1004,7 @@ async function initRecording(): Promise<void> {
             Alpine.store('progress', 0);
             Alpine.store('eta', 'Upscaling image on this device…');
             Alpine.store('state', 'processing');
-            worker.postMessage({ cmd: 'processImage', bitmap, outputResolution: getOutputResolution() } satisfies WorkerRequestMessage, [bitmap]);
+            getImageWorker().postMessage({ cmd: 'processImage', bitmap, outputResolution: getOutputResolution() }, [bitmap]);
         } catch (error) {
             showError(error instanceof Error ? error.message : String(error), 'Could not start image upscale');
         }

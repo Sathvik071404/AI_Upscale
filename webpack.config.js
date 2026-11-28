@@ -59,6 +59,7 @@ module.exports = {
                 { from: "src/img/*.png", to: path.basename('[name].png') },
                 { from: "src/weights/websr", to: "weights/websr" },
                 { from: "src/weights/realesrgan", to: "weights/realesrgan" },
+                { from: "src/weights/realesrgan-image", to: "weights/realesrgan-image" },
                 { from: "node_modules/web-demuxer/dist/wasm-files/web-demuxer.wasm", to: "wasm-files/web-demuxer.wasm" },
             ]
         })

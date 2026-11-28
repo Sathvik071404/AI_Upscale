@@ -118,3 +118,28 @@ The development server prints its local URL (usually `http://localhost:8080`).
 - New sessions start at Detail Balanced (WebSR GAN-M). Selecting 4K video switches to Detail Max (Real-ESRGAN x4). Images use GAN-M at 2× and Real-ESRGAN x4 at 4×, so the scale selector changes both the model and output dimensions.
 - The preview still caps its output crop to 640 pixels. WebSR applies arbitrary output sizes by resampling the model result, so 1440p and 4K exports can share the same model if Max is manually selected for both. The 4K control now visibly switches from the Balanced default to Max.
 - No browser/GPU output was available for direct inspection in this turn. `src/processors/pipeline-processor.ts` remains unchanged.
+
+## Real-ESRGAN image models (2026-11-28)
+
+- Added `onnxruntime-web` and bundled two pinned FP16 ONNX conversions in `src/weights/realesrgan-image/`: `RealESRGAN_x4plus_fp16.onnx` for general images and `RealESRGAN_x4plus_anime_6B_fp16.onnx` for anime/illustration. Their SHA-256 values, official checkpoint provenance, and BSD-3-Clause notice are in that folder's `README.md`. The model cards document parity against the upstream PyTorch checkpoints: [general](https://huggingface.co/skillsafe-ai/realesrgan-x4plus), [anime](https://huggingface.co/skillsafe-ai/realesrgan-x4plus-anime-6b). The official model zoo describes the general and anime model use cases: [Real-ESRGAN model zoo](https://github.com/xinntao/Real-ESRGAN/blob/master/docs/model_zoo.md).
+- Image preview and PNG export now run in a lazy, image-only `src/image-worker.ts` using ONNX Runtime WebGPU. Dedicated image canvases keep its 2D output renderer separate from the video worker's WebGPU canvas. `src/worker.ts` and `src/processors/pipeline-processor.ts` were not changed; video commands continue through their existing path.
+- The image model selector defaults to general RealESRGAN x4plus and offers the anime 6B model. Both infer at 4×; the 2× output option downsamples the same 4× inference. Preview upscales only the selected crop, while export processes the full image in 256-pixel tiles with a 16-pixel halo and preserves transparency. The output edge remains capped at 8192 pixels.
+- Webpack copies both image models locally and emits ONNX Runtime's WebGPU runtime assets into the build. FP16 image inference requires a WebGPU adapter with `shader-f16` support; unsupported adapters show an image error. The runtime does not fetch model weights from a remote host.
+- `npm run type-check`, `npm run build`, and `git diff --check` passed. Webpack still reports the old Browserslist dataset. `npm install` reported 54 dependency advisories (5 low, 14 moderate, 24 high, 11 critical); they were not triaged as part of this image-only change.
+- No browser/GPU preview, image download/readback, quality comparison, or 8K memory run was performed. Verify a general image and an anime image in Chrome/Edge on a `shader-f16` capable GPU before relying on visual quality or performance; 8K output can exceed browser memory on some devices.
+
+## Interactive interface polish (2026-11-28)
+
+- Changed `src/index.html` and `src/index.css`, and updated this guide. Added short fades between the existing Alpine UI states, a one-time landing entrance, button and setting feedback, hover lift/zoom on video-frame thumbnails, and a pressed/glowing comparison handle that continues to follow the range input directly. The completion checkmark now pops in with a brief ring.
+- Kept the existing black and white palette as the base, with restrained lime, sky blue, and light pink details. Reduced-motion preferences shorten motion to near-instant. No runtime dependency was added.
+- This task did not edit `src/index.ts`, either worker, model weights, worker messages, or `src/processors/pipeline-processor.ts`; image/video processing behavior is unchanged.
+- `npm run type-check`, `npm run build`, and `git diff --check` passed. Webpack reported the existing stale Browserslist data warning.
+- No browser interaction, device/GPU preview, or export was run. Check the split drag and completion state in Chrome/Edge at desktop and mobile widths before relying on the visual result.
+
+## Aurora and snow themes (2026-11-28)
+
+- Updated `src/index.html`, `src/index.css`, and `src/index.ts`, and recorded this change. The header toggle switches between a dark aurora theme and a snowy light theme, remembers the choice in local storage, and updates the browser theme color. Dark mode uses still lime, sky blue, and pink aurora bands; light mode uses icy corner glows and soft sunlight rays from the top.
+- Restyled the workspace cards, settings, controls, and primary buttons to match each theme. The before/after divider and handle now use translucent glass styling. The first visit defaults to dark mode. No image assets or new dependencies were added.
+- This task only added theme selection in the UI initializer; it did not change worker messages, workers, model assets, or `src/processors/pipeline-processor.ts`.
+- `npm run type-check`, `npm run build`, and `git diff --check` passed. Webpack continues to warn that the Browserslist data is old.
+- The local page opened, but a browser screenshot/interaction capture did not complete. Verify both themes, the toggle persistence, small-screen header layout, and transparent preview bar in Chrome/Edge. No GPU export was run.
