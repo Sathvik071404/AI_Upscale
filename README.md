@@ -1,38 +1,51 @@
 # Upscale Studio
 
-A local-first video upscaler that runs AI inference in your browser with WebGPU. Video frames are processed on your device; the app does not upload them to a processing server.
+Upscale Studio is a local-first image and video upscaler for desktop browsers. It runs AI models with WebGPU on your device. Media is not uploaded to a processing server.
 
-## What it does
+## Features
 
-- Previews an MP4 and compares the source with the 2× model output.
-- Runs the Anime4K CNN WebSR model in a dedicated worker using your graphics device.
-- Defaults to the largest Detail model for anime and line art. Sharpen uses the real-world model; Lite and Balanced are available for faster processing. Output sizing, progress, pause/resume, and MP4 download are included.
-- Uses browser file APIs to save large outputs without holding the entire result in memory.
+- **Images:** upscale browser-decodable images to 2× or 4× PNG using bundled Real-ESRGAN x4plus models for general images or anime and illustrations.
+- **Videos:** process MP4 videos frame by frame and export H.264 MP4 locally.
+- **Video models:** Sharpen uses Anime4K CNN real-life weights. Detail Lite and Balanced use WebSR GAN-S and GAN-M. Detail Max uses Real-ESRGAN x4v3; selecting 4K selects Max automatically.
+- **Preview:** compare original and upscaled content with a draggable split, inspect a movable crop, and choose from five sample video frames.
+- **Settings:** select output size, model quality, and supported export options. Pause and resume video processing.
+- **Themes:** switch between dark aurora and snowy light themes.
+- **Privacy:** model weights are bundled locally. Inference and outputs stay on your device; there is no cloud processing path.
 
-This first version is based on the supplied `free-ai-video-upscaler-main` WebSR/WebCodecs implementation. The Anime4K model JSON files are in `src/weights`. The supplied Real-ESRGAN project is a separate PyTorch reference and is not currently wired into this browser app; its model weights are not included. Anime4K GLSL shaders are designed for real-time player filters, so this app uses the WebSR CNN weights rather than loading GLSL directly.
+## Requirements
+
+- Node.js 20 or newer to build and serve the project.
+- A current desktop version of Chrome or Edge with WebGPU and the File System Access API.
+- WebCodecs for video export.
+- A WebGPU adapter with `shader-f16` support for the FP16 image models.
 
 ## Run locally
-
-Requirements: Node.js 20 or newer and a current desktop Chrome or Edge with WebGPU, WebCodecs, and the File System Access API available.
 
 ```bash
 npm ci
 npm run serve
 ```
 
-Open the local URL printed by webpack-dev-server (usually `http://localhost:8080`). Keep the tab open during processing. The browser may ask you to choose where to save large outputs.
+Open the local URL printed by webpack-dev-server, usually `http://localhost:8080`. Keep the tab open while processing. Choose a save location if the browser asks where to write a large video.
 
-## Build
+## Build and type-check
 
 ```bash
+npm run type-check
 npm run build
 ```
 
-## Limits
+## Input and output limits
 
-The current implementation accepts MP4 input, runs a 2× AI model, then fits the output to the selected resolution (720p–4K). When the requested output differs from 2×, the final step is browser canvas resampling, not an additional AI pass. Processing speed and practical video size depend on your GPU, browser, and available memory. This is a browser GPU workflow; it does not call the Real-ESRGAN Python model.
+- Video input is MP4 that the browser can decode; video output is H.264 in an MP4 container.
+- Image input must be a browser-decodable image. Images are saved as PNG, and the longest output edge is limited to 8192 pixels.
+- The image models infer at 4×; choosing 2× downsizes that result.
+- Video models run one selected inference pass per decoded frame. The source timestamps and durations are preserved. Output dimensions above the model's 2× result are resized in the browser; they are not extra AI passes.
+- Processing time, maximum practical file size, and image memory use depend on the browser and GPU. Large images and 4K video can require substantial memory and time.
+- H.265, VP9, AV1, and non-MP4 export choices are shown but are not enabled in this build.
 
-## License
+## Model credits and licenses
 
-MIT. See [LICENSE](LICENSE). The upstream WebSR browser implementation and model assets retain their respective upstream notices.
+Upscale Studio uses models and model assets from Anime4K, WebSR, and Real-ESRGAN. The image-ready ONNX conversions are published by SkillSafe AI and derive from the official Real-ESRGAN checkpoints. Provider links, weight provenance, checksums, and third-party license notices are in [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md). Image-model provenance and checksums are also recorded in [`src/weights/realesrgan-image/README.md`](src/weights/realesrgan-image/README.md).
 
+The MIT license in [LICENSE](LICENSE) covers original Upscale Studio code. Third-party software and model assets keep their own notices and terms; do not treat the root MIT license as relicensing them.

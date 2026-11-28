@@ -143,3 +143,9 @@ The development server prints its local URL (usually `http://localhost:8080`).
 - This task only added theme selection in the UI initializer; it did not change worker messages, workers, model assets, or `src/processors/pipeline-processor.ts`.
 - `npm run type-check`, `npm run build`, and `git diff --check` passed. Webpack continues to warn that the Browserslist data is old.
 - The local page opened, but a browser screenshot/interaction capture did not complete. Verify both themes, the toggle persistence, small-screen header layout, and transparent preview bar in Chrome/Edge. No GPU export was run.
+
+## README and model-credit update (2026-11-28)
+
+- Rewrote `README.md` to describe the current image/video features, local requirements, run/build commands, model selection, and known limits. Added `THIRD_PARTY_NOTICES.md` with provider/provenance credits and the relevant MIT and BSD 3-Clause notices; clarified in `LICENSE` that the root MIT license covers original project code only.
+- Credits cover Anime4K, WebSR, Real-ESRGAN, SkillSafe AI's browser-ready ONNX conversions, and the upstream application this project adapted. WebSR's published weight list does not give separate terms for its GAN or Anime4K real-life retrained files; keep that uncertainty explicit and do not claim the library's MIT license automatically licenses each weight.
+- Documentation-only change. No application code, model assets, or video/image processing pipeline was changed. `git diff --check` passed; build, type-check, browser preview, and GPU processing were not run.
