@@ -38,11 +38,12 @@ npm run build
 
 ## Publish on GitHub Pages
 
-The repository includes a manual GitHub Pages workflow. To publish:
+Live site: [Upscale Studio](https://sathvik071404.github.io/AI_Upscale/)
 
-1. Push the repository to GitHub.
-2. In **Settings → Pages**, set **Source** to **GitHub Actions**.
-3. In **Actions**, run **Publish to GitHub Pages**. It builds the production site into `dist` and deploys that folder. Run it again when you want to publish later changes.
+The **Deploy static content to Pages** workflow builds and publishes `dist` on pushes to `main` and can also be run manually. To enable it:
+
+1. In **Settings → Pages**, set **Source** to **GitHub Actions**.
+2. Push changes to `main`, or run **Deploy static content to Pages** from **Actions**.
 
 The site is static and has no processing backend or secrets. Use the HTTPS GitHub Pages URL so browser GPU and file APIs can run. Before making the site public, review [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md): the website serves its bundled models to visitors, and the terms for some WebSR/Anime4K weight files still need confirmation from their maintainers.
 

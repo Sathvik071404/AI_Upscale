@@ -185,3 +185,11 @@ The development server prints its local URL (usually `http://localhost:8080`).
 - Updated the README with deployment steps, a Cloudflare Pages file-size limitation, and a reminder to confirm rights for bundled model weights before public deployment. No model, worker, processor, or image/video pipeline code changed.
 - `npm run build`, `npm run type-check`, and `git diff --check` passed. The production bundle is about 109 MiB; Webpack reports the existing Browserslist warning and expected large model/WASM asset warnings. The updated landing page and relative brand link were checked on temporary port 8081.
 - The workflow was not run and no public deployment occurred. A media file was not selected, so the after-upload logo reset path was compiled but not exercised with a real upload. Image/video exports were not run.
+
+## GitHub Pages URL and home preview fix (2026-12-01)
+
+- The published URL `https://sathvik071404.github.io/AI_Upscale/` returned GitHub Pages' 404 page, and the repository's Pages workflow had zero runs. The single Pages workflow now builds and deploys `dist` on pushes to `main` and remains manually triggerable; the duplicate manual workflow was removed.
+- The home link and landing comparison image URLs now use the directory containing the loaded `main.js`, keeping the navigation reset and sample assets under the GitHub Pages project subpath.
+- Added the live site URL and updated deployment instructions in `README.md`.
+- `npm run type-check`, `npm run build`, and `git diff --check` passed. In a browser at `localhost:8081`, both landing images loaded at 640×640 and 2560×2560, and both remained loaded after clicking the home link.
+- No image/video export was run and no media was selected. Model, worker, and processing pipeline files were not changed. Public Pages deployment is being verified after this fix is pushed.

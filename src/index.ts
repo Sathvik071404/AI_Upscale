@@ -175,10 +175,18 @@ async function index(): Promise<void> {
     Alpine.store('errorTitle', 'Couldn’t process this file');
 
     initializeThemeToggle();
-    document.querySelector<HTMLAnchorElement>('.brand')?.addEventListener('click', (event) => {
-        if (Alpine.store('state') === 'init') return;
-        event.preventDefault();
-        window.location.reload();
+    const appRoot = new URL('.', document.querySelector<HTMLScriptElement>('script[src$="main.js"]')?.src || document.baseURI);
+    const homeLink = document.querySelector<HTMLAnchorElement>('.brand');
+    if (homeLink) {
+        homeLink.href = appRoot.href;
+        homeLink.addEventListener('click', (event) => {
+            if (Alpine.store('state') === 'init') return;
+            event.preventDefault();
+            window.location.assign(homeLink.href);
+        });
+    }
+    document.querySelectorAll<HTMLImageElement>('#home-compare img[src]').forEach((image) => {
+        image.src = new URL(image.getAttribute('src') ?? '', appRoot).href;
     });
     Alpine.start();
     document.body.style.display = "block";
