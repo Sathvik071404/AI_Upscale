@@ -56,6 +56,8 @@ module.exports = {
             patterns: [
                 { from: "src/*.js", to: path.basename('[name].js') },
                 { from: "src/img/*.svg", to: path.basename('[name].svg') },
+                { from: "src/img/*.jpg", to: path.basename('[name].jpg') },
+                { from: "src/img/*.webp", to: path.basename('[name].webp') },
                 { from: "src/img/*.png", to: path.basename('[name].png') },
                 { from: "src/weights/websr", to: "weights/websr" },
                 { from: "src/weights/realesrgan", to: "weights/realesrgan" },

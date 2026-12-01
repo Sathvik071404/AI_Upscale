@@ -120,7 +120,7 @@ declare global {
         setImageScale: (scale: string) => void;
         setImageModel: (model: string) => void;
         selectPreviewFrame: (index: number) => Promise<void>;
-        setCompareSplit: (value: string) => void;
+        setCompareSplit: (value: string, target?: string) => void;
         showSaveFilePicker: (options?: any) => Promise<FileSystemFileHandle>;
         showOpenFilePicker: (options?: any) => Promise<FileSystemFileHandle[]>;
         togglePause: () => void;
@@ -197,10 +197,10 @@ async function index(): Promise<void> {
     window.setImageScale = setImageScale;
     window.setImageModel = setImageModel;
     window.selectPreviewFrame = selectPreviewFrame;
-    window.setCompareSplit = (value: string) => {
+    window.setCompareSplit = (value: string, target = 'image-compare') => {
         const split = Number(value);
         if (Number.isFinite(split)) {
-            document.getElementById('image-compare')?.style.setProperty('--split', `${Math.min(100, Math.max(0, split))}%`);
+            document.getElementById(target)?.style.setProperty('--split', `${Math.min(100, Math.max(0, split))}%`);
         }
     };
     window.addEventListener('resize', fitComparison);

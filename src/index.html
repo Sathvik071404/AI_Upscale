@@ -22,21 +22,20 @@
   </header>
 
   <main class="shell" x-bind:class="{ landing: $store.state === 'init' }">
-    <section class="intro" x-show="$store.state === 'init'" x-transition.opacity.duration.180ms>
-      <p class="eyebrow">PRIVATE BY DESIGN <span>·</span> NO UPLOADS</p>
-      <h1>Give your images<br>and videos <em>more detail.</em></h1>
-      <p class="intro-copy">Enhance images and videos right in your browser. Your GPU does the work, and your files stay on this device.</p>
-    </section>
-
     <section class="workspace" aria-label="Image and video upscaler">
       <div id="file-load-panel" class="upload-panel" x-show="$store.state === 'init'" x-transition.opacity.duration.180ms>
-        <div class="upload-icon" aria-hidden="true">
-          <svg viewBox="0 0 32 32" fill="none"><path d="M16 21V5m0 0L9.5 11.5M16 5l6.5 6.5M6 20v6h20v-6" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/></svg>
-        </div>
-        <h2>Choose an image or video</h2>
-        <p>Preview and upscale an image or MP4 video locally.</p>
-        <button id="input-button" type="button" class="button button-primary" onclick="chooseFile()">Choose file <svg class="button-arrow" viewBox="0 0 16 16" fill="none" aria-hidden="true"><path d="M4 12 12 4M5 4h7v7" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/></svg></button>
-        <p class="fine-print">PNG · JPG · WebP · MP4 · processed on this device</p>
+        <figure class="capability-preview">
+          <div id="home-compare" class="compare-stage home-compare" role="group" aria-label="Compare the original NASA Apollo 17 Earth photo with its 4× RealESRGAN result">
+            <img class="home-compare-image" src="./nasa-earth-demo-original.jpg" width="640" height="640" alt="Original NASA Apollo 17 photograph of Earth" decoding="async">
+            <img class="home-compare-image home-compare-upscaled" src="./nasa-earth-demo-upscaled.webp" width="2560" height="2560" alt="" aria-hidden="true" decoding="async">
+            <span class="compare-label compare-before">Original</span>
+            <span class="compare-label compare-after">4× Upscaled</span>
+            <input id="home-compare-range" class="compare-range" type="range" min="0" max="100" step="1" value="50" aria-label="Drag to compare the original NASA Apollo 17 photo with the 4× upscaled result" oninput="setCompareSplit(this.value, 'home-compare')">
+            <div class="compare-divider" aria-hidden="true"><span class="compare-handle">↔</span></div>
+          </div>
+          <figcaption><a href="https://images.nasa.gov/details/as17-148-22727">Photo: NASA · Apollo 17</a><span>4× · RealESRGAN x4plus</span></figcaption>
+        </figure>
+        <button id="input-button" type="button" class="button button-primary" aria-label="Choose an image or video" onclick="chooseFile()">Choose file</button>
       </div>
 
       <div id="unsupported-panel" class="notice-panel" x-show="$store.state === 'unsupported'" x-transition.opacity.duration.180ms role="status">
@@ -179,12 +178,7 @@
       </div>
     </section>
 
-    <section class="how-it-works" aria-label="How local upscaling works" x-show="$store.state === 'init'">
-      <div><span class="step-number">01</span><h3>Choose a file</h3><p>Your image or video is opened locally by your browser.</p></div>
-      <div><span class="step-number">02</span><h3>Your GPU enhances it</h3><p>WebGPU runs the upscaling model on your image or video frames.</p></div>
-      <div><span class="step-number">03</span><h3>Save your result</h3><p>Download the upscaled image or finished video.</p></div>
-    </section>
-    <footer x-show="$store.state === 'init'"><span>Upscale Studio</span><span>Local processing · Your files stay yours</span></footer>
+    <footer x-show="$store.state === 'init'"><span>© 2026 Upscale Studio</span></footer>
   </main>
 </body>
 </html>

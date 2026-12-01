@@ -8,8 +8,9 @@ Upscale Studio is a local-first image and video upscaler for desktop browsers. I
 - **Videos:** process MP4 videos frame by frame and export H.264 MP4 locally.
 - **Video models:** Sharpen uses Anime4K CNN real-life weights. Detail Lite and Balanced use WebSR GAN-S and GAN-M. Detail Max uses Real-ESRGAN x4v3; selecting 4K selects Max automatically.
 - **Preview:** compare original and upscaled content with a draggable split, inspect a movable crop, and choose from five sample video frames.
+- **Landing page:** drag the before/after slider to compare a NASA Apollo 17 Earth photo with its 4× RealESRGAN x4plus result.
 - **Settings:** select output size, model quality, and supported export options. Pause and resume video processing.
-- **Themes:** switch between dark aurora and snowy light themes.
+- **Themes:** switch between dark aurora and a plain light theme with deep-blue accents. Both themes share the centered landing preview and upload action.
 - **Privacy:** model weights are bundled locally. Inference and outputs stay on your device; there is no cloud processing path.
 
 ## Requirements
@@ -47,5 +48,7 @@ npm run build
 ## Model credits and licenses
 
 Upscale Studio uses models and model assets from Anime4K, WebSR, and Real-ESRGAN. The image-ready ONNX conversions are published by SkillSafe AI and derive from the official Real-ESRGAN checkpoints. Provider links, weight provenance, checksums, and third-party license notices are in [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md). Image-model provenance and checksums are also recorded in [`src/weights/realesrgan-image/README.md`](src/weights/realesrgan-image/README.md).
+
+The landing-page comparison uses NASA's [Apollo 17 Earth photograph](https://images.nasa.gov/details/as17-148-22727) and links back to its source. NASA's [media guidance](https://www.nasa.gov/nasa-brand-center/images-and-media/) says NASA imagery is generally not subject to U.S. copyright and asks users to credit NASA; third-party material identified on NASA pages may have separate rights. The 4× display result was rendered locally with the bundled general RealESRGAN x4plus model.
 
 The MIT license in [LICENSE](LICENSE) covers original Upscale Studio code. Third-party software and model assets keep their own notices and terms; do not treat the root MIT license as relicensing them.

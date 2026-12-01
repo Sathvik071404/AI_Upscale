@@ -40,8 +40,8 @@ The development server prints its local URL (usually `http://localhost:8080`).
 - The desktop editor uses a two-column layout: comparison preview on the left and controls on the right. The comparison stage keeps the source aspect ratio as the viewport changes. Tablet and mobile layouts stack the preview above the controls.
 - The comparison preview shows a movable crop selected in a full-frame navigator inset. The longest preview output edge is capped at 640 pixels: the source crop shrinks as output scale rises and grows as it falls, reaching the whole source when that fits. Resolution/model/crop changes re-render only the crop through the worker; export still processes full video frames in `src/processors/pipeline-processor.ts`. During processing and completion, the preview switches to the full upscaled result and hides the crop navigator, split control, and preview hint.
 - Video preview offers five evenly spaced thumbnail frames across the clip. Selecting one seeks to that timestamp and re-renders the comparison crop there.
-- During editing, the intro, help steps, and footer are hidden to keep the workspace within the desktop viewport. The initial upload screen grows with its content so the upload button remains visible; narrower screens can scroll normally.
-- The interface uses a black, white, and gray palette. File-picker cancellation is silent, while unsupported file APIs and other picker/load errors are shown in the UI.
+- The landing screen shows an accessible draggable comparison slider for a locally bundled NASA Apollo 17 Earth photo and its 4× RealESRGAN x4plus result, above the centered upload action in both themes, with a small copyright footer; the editor remains responsive and keeps its compare, output, and save controls.
+- The interface uses a black, white, gray, and deep-blue palette. File-picker cancellation is silent, while unsupported file APIs and other picker/load errors are shown in the UI.
 - The storage estimate is a content-size heuristic based on the input file size and output-to-input pixel ratio, calibrated to the supplied 720p-to-4K example. The large-file save-path threshold still uses the existing conservative bitrate estimate. The pre-export time estimate extrapolates crop render time to full-frame area, assumes roughly 30 fps, and applies a broad 8–12× pipeline allowance; it is a rough range until local full-export benchmarks exist. The live ETA replaces it during processing.
 - H.265, VP9, AV1, and non-MP4 export choices are visible but disabled in this build. Output resolutions above the model's 2× output are resized in the browser; they are not additional AI passes.
 
@@ -149,3 +149,17 @@ The development server prints its local URL (usually `http://localhost:8080`).
 - Rewrote `README.md` to describe the current image/video features, local requirements, run/build commands, model selection, and known limits. Added `THIRD_PARTY_NOTICES.md` with provider/provenance credits and the relevant MIT and BSD 3-Clause notices; clarified in `LICENSE` that the root MIT license covers original project code only.
 - Credits cover Anime4K, WebSR, Real-ESRGAN, SkillSafe AI's browser-ready ONNX conversions, and the upstream application this project adapted. WebSR's published weight list does not give separate terms for its GAN or Anime4K real-life retrained files; keep that uncertainty explicit and do not claim the library's MIT license automatically licenses each weight.
 - Documentation-only change. No application code, model assets, or video/image processing pipeline was changed. `git diff --check` passed; build, type-check, browser preview, and GPU processing were not run.
+
+## Basic interface cleanup (2026-11-30)
+
+- Removed the frost, fog, and sunray layers, the photo-textured cracked button, and their two bundled assets. The light landing now has a plain background and one solid deep-blue upload button. The dark theme remains unchanged.
+- Flattened the light editor panels by removing their shadows. Kept the theme and local-processing indicators, working image/video controls, copyright, and disabled cloud/codec options.
+- Removed the theme-toggle code that loaded the frost and crack assets. No worker, model, or processor behavior changed.
+- `README.md` now describes the plain light theme. `npm run build` and `git diff --check` passed; Webpack reported the existing stale Browserslist data warning.
+- No browser or GPU check was run. The in-app browser showed an earlier “AI Upscale” landing view at `localhost:8080`; the user confirmed this is their project server, so treat the visible page as an older served view rather than a separate application.
+
+## Landing capability preview (2026-12-01)
+
+- Replaced the bundled screenshot with the NASA Apollo 17 Earth photo and a local 4× result rendered by the general RealESRGAN x4plus image model. The landing comparison reuses the editor's range input styling and split helper; it works in either theme and stays responsive.
+- Added local JPG/WebP packaging, NASA attribution in the page and third-party notices, and updated `README.md` plus this guide. The temporary sample-loading path was removed. Workers, model code, and `src/processors/pipeline-processor.ts` were not changed.
+- `npm run type-check`, `npm run build`, and `git diff --check` passed. Browser preview at 8081 confirmed both themes, the NASA credit, and keyboard slider movement. The user's 8080 service remained running; no video export or pipeline processing was retested.

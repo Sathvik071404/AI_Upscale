@@ -21,6 +21,10 @@ Upscale Studio bundles third-party model weights and uses the WebSR library. The
 - **SkillSafe AI** — published the [general x4plus](https://huggingface.co/skillsafe-ai/realesrgan-x4plus) and [anime 6B](https://huggingface.co/skillsafe-ai/realesrgan-x4plus-anime-6b) browser-ready ONNX conversions and provenance cards. Their cards identify the bundled model weights as Real-ESRGAN BSD 3-Clause assets.
 - **Base application** — this project began as an adaptation of [Free AI Video Upscaler](https://github.com/sb2702/free-ai-video-upscaler), Copyright © 2026 Sam Bhattacharyya, MIT License.
 
+## Home-page sample photo
+
+The original image in the landing-page comparison is NASA's [Apollo 17 Earth photograph AS17-148-22727](https://images.nasa.gov/details/as17-148-22727), credited to NASA. NASA's [image and media guidance](https://www.nasa.gov/nasa-brand-center/images-and-media/) says NASA imagery is generally not subject to U.S. copyright, while third-party materials identified on NASA pages may require separate permission. The displayed 4× version was generated locally with the bundled general RealESRGAN x4plus model.
+
 ## Weight-specific licensing note
 
 The [WebSR `WEIGHTS.md`](https://github.com/sb2702/websr/blob/main/WEIGHTS.md) identifies the GAN-S/GAN-M assets, their checksums, their Real-ESRGAN x4v3 distillation, and the Anime4K original plus real-life retrained CNN weights. It does not state separate licenses for the GAN or real-life retrained weight files. The WebSR library and Anime4K project publish MIT notices, but those code licenses are not treated here as proof of separate terms for every distributed weight. Confirm the weight terms with the upstream maintainers before redistributing those individual files separately.
