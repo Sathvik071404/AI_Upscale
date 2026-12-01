@@ -188,8 +188,9 @@ The development server prints its local URL (usually `http://localhost:8080`).
 
 ## GitHub Pages URL and home preview fix (2026-12-01)
 
-- The published URL `https://sathvik071404.github.io/AI_Upscale/` returned GitHub Pages' 404 page, and the repository's Pages workflow had zero runs. The single Pages workflow now builds and deploys `dist` on pushes to `main` and remains manually triggerable; the duplicate manual workflow was removed.
+- The published URL `https://sathvik071404.github.io/AI_Upscale/` returned 404 because the new Pages workflow uploaded the repository root instead of the built app. The single Pages workflow now builds and deploys `dist` on pushes to `main` and remains manually triggerable; the duplicate workflow was removed.
 - The home link and landing comparison image URLs now use the directory containing the loaded `main.js`, keeping the navigation reset and sample assets under the GitHub Pages project subpath.
 - Added the live site URL and updated deployment instructions in `README.md`.
 - `npm run type-check`, `npm run build`, and `git diff --check` passed. In a browser at `localhost:8081`, both landing images loaded at 640×640 and 2560×2560, and both remained loaded after clicking the home link.
-- No image/video export was run and no media was selected. Model, worker, and processing pipeline files were not changed. Public Pages deployment is being verified after this fix is pushed.
+- Commit `56bc47d` deployed successfully: GitHub Actions run #2 completed in 44 seconds. The live URL and home-link reload were checked; both Earth images loaded at 640×640 and 2560×2560.
+- GitHub Actions reported a non-blocking Node.js 20 deprecation warning for `actions/configure-pages@v5`. No image/video export was run and no media was selected. Model, worker, and processing pipeline files were not changed.
