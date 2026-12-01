@@ -10,7 +10,7 @@ Upscale Studio is a local-first image and video upscaler for desktop browsers. I
 - **Preview:** compare original and upscaled content with a draggable split, inspect a movable crop, and choose from five sample video frames.
 - **Landing page:** drag the before/after slider to compare a NASA Apollo 17 Earth photo with its 4× RealESRGAN x4plus result.
 - **Settings:** select output size, model quality, and supported export options. Pause and resume video processing.
-- **Themes:** switch between dark aurora and a plain light theme with deep-blue accents. Both themes share the centered landing preview and upload action.
+- **Themes:** switch between a deep navy theme and a soft blue light theme, with aqua and coral accents. Both themes share the centered, crisp-edged, draggable before/after landing preview and upload action.
 - **Privacy:** model weights are bundled locally. Inference and outputs stay on your device; there is no cloud processing path.
 
 ## Requirements
@@ -36,6 +36,18 @@ npm run type-check
 npm run build
 ```
 
+## Publish on GitHub Pages
+
+The repository includes a manual GitHub Pages workflow. To publish:
+
+1. Push the repository to GitHub.
+2. In **Settings → Pages**, set **Source** to **GitHub Actions**.
+3. In **Actions**, run **Publish to GitHub Pages**. It builds the production site into `dist` and deploys that folder. Run it again when you want to publish later changes.
+
+The site is static and has no processing backend or secrets. Use the HTTPS GitHub Pages URL so browser GPU and file APIs can run. Before making the site public, review [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md): the website serves its bundled models to visitors, and the terms for some WebSR/Anime4K weight files still need confirmation from their maintainers.
+
+Cloudflare Pages is not a direct fit for the current build: its [single-asset limit is 25 MiB](https://developers.cloudflare.com/pages/platform/limits/), while the bundled general image model is about 32 MiB and the ONNX runtime WebAssembly file is about 27 MiB. Serving those files there would require moving them to a larger-file host such as R2 and configuring the app to load them from that host.
+
 ## Input and output limits
 
 - Video input is MP4 that the browser can decode; video output is H.264 in an MP4 container.
@@ -51,4 +63,4 @@ Upscale Studio uses models and model assets from Anime4K, WebSR, and Real-ESRGAN
 
 The landing-page comparison uses NASA's [Apollo 17 Earth photograph](https://images.nasa.gov/details/as17-148-22727) and links back to its source. NASA's [media guidance](https://www.nasa.gov/nasa-brand-center/images-and-media/) says NASA imagery is generally not subject to U.S. copyright and asks users to credit NASA; third-party material identified on NASA pages may have separate rights. The 4× display result was rendered locally with the bundled general RealESRGAN x4plus model.
 
-The MIT license in [LICENSE](LICENSE) covers original Upscale Studio code. Third-party software and model assets keep their own notices and terms; do not treat the root MIT license as relicensing them.
+The MIT license in [LICENSE](LICENSE) covers original Upscale Studio code. Third-party software and model assets keep their own notices and terms; do not treat the root MIT license as relicensing them. The site serves model weights to each visitor, so confirm the WebSR GAN-S/GAN-M and Anime4K real-life retrain terms with their maintainers before public deployment.

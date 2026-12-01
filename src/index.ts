@@ -175,6 +175,11 @@ async function index(): Promise<void> {
     Alpine.store('errorTitle', 'Couldn’t process this file');
 
     initializeThemeToggle();
+    document.querySelector<HTMLAnchorElement>('.brand')?.addEventListener('click', (event) => {
+        if (Alpine.store('state') === 'init') return;
+        event.preventDefault();
+        window.location.reload();
+    });
     Alpine.start();
     document.body.style.display = "block";
 

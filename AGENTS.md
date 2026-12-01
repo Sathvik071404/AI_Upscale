@@ -163,3 +163,25 @@ The development server prints its local URL (usually `http://localhost:8080`).
 - Replaced the bundled screenshot with the NASA Apollo 17 Earth photo and a local 4× result rendered by the general RealESRGAN x4plus image model. The landing comparison reuses the editor's range input styling and split helper; it works in either theme and stays responsive.
 - Added local JPG/WebP packaging, NASA attribution in the page and third-party notices, and updated `README.md` plus this guide. The temporary sample-loading path was removed. Workers, model code, and `src/processors/pipeline-processor.ts` were not changed.
 - `npm run type-check`, `npm run build`, and `git diff --check` passed. Browser preview at 8081 confirmed both themes, the NASA credit, and keyboard slider movement. The user's 8080 service remained running; no video export or pipeline processing was retested.
+
+## Color-forward UI polish (2026-12-01)
+
+- Updated only `src/index.css`, `README.md`, and this guide. Added a restrained navy/cobalt/aqua/coral palette to both themes, layered CSS lighting behind the existing landing comparison, clearer surfaces and selected controls, and a brighter upload action. The NASA before/after slider and all existing copy remain in place; no images, 3D assets, dependencies, or extra text were added.
+- No HTML, JavaScript, worker, model, or processing-pipeline files changed. Image/video processing behavior is unchanged.
+- `npm run build` compiled successfully (with the existing stale Browserslist data warning), and `git diff --check` passed. Browser previews on ports 8081 and 8080 showed the updated light and dark landing themes; the temporary 8081 server was stopped afterward.
+- Port 8080 showed an older “AI Upscale” page before the build refreshed `dist`; afterward it returned the current “Upscale Studio” page. No image/video export or processing pipeline was retested.
+
+## Landing preview halo removal (2026-12-01)
+
+- Removed the blurred color glow behind the landing comparison, the soft outer frame shadow, and the hover zoom that could soften the preview while moving. The crisp gradient border and page background colors remain. Only `src/index.css`, `README.md`, and this guide changed; no HTML, JavaScript, image, model, or processing code changed.
+- `npm run build` compiled successfully (with the existing stale Browserslist data warning), `git diff --check` passed, and the updated landing preview was checked on `localhost:8080` in both themes. The preview frame has no outer shadow, the landing glow layer is gone, and the sample image no longer zooms on hover.
+- No image/video export or GPU processing was retested for this CSS-only adjustment.
+
+## Home navigation and web publishing preparation (2026-12-01)
+
+- The brand link goes to `./`; its click handler reloads when the app is outside its initial state, clearing the selected media/editor state. Added the existing SVG logo as the favicon.
+- `npm run build` now creates a production bundle; `npm run serve` remains a development server. Set webpack's public path to `auto` for static subpath hosting.
+- Added a manually triggered GitHub Pages workflow that builds `dist` with Node 22. It does not publish on pushes; Pages must be set to use GitHub Actions and the workflow must be run manually.
+- Updated the README with deployment steps, a Cloudflare Pages file-size limitation, and a reminder to confirm rights for bundled model weights before public deployment. No model, worker, processor, or image/video pipeline code changed.
+- `npm run build`, `npm run type-check`, and `git diff --check` passed. The production bundle is about 109 MiB; Webpack reports the existing Browserslist warning and expected large model/WASM asset warnings. The updated landing page and relative brand link were checked on temporary port 8081.
+- The workflow was not run and no public deployment occurred. A media file was not selected, so the after-upload logo reset path was compiled but not exercised with a real upload. Image/video exports were not run.
