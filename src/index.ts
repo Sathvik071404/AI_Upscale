@@ -1,8 +1,6 @@
 import Alpine from 'alpinejs';
 import type { ImageModel, PreviewCrop, Resolution, WorkerRequestMessage, WorkerResponseMessage } from './types/worker-messages';
 
-import 'bootstrap';
-import 'bootstrap/dist/css/bootstrap.min.css';
 import "./index.css";
 
 const MAX_FILE_BLOB_SIZE=1900*1024*1024; //Just under 2GB, max ArrayBufferSize
@@ -54,7 +52,7 @@ let previewFramesAreReady = false;
 let frameSelectionPending = false;
 let previewFramesReady: Promise<void> = Promise.resolve();
 
-// Sharpen uses the fast Real-Life CNN; Detail uses GAN weights, with full Real-ESRGAN at Max.
+// Sharpen uses Anime4K real-life CNN weights; Detail uses WebSR GAN or Real-ESRGAN weights.
 const sharpenWeights: Record<NetworkSize, any> = {
     small: require('./weights/cnn-2x-s-rl.json'),
     medium: require('./weights/cnn-2x-m-rl.json'),
@@ -91,9 +89,9 @@ function getSelectedNetwork(): { name: string; weights?: any; weightsUrl?: strin
 function updateModelHint(): void {
     Alpine.store('modelHint', modelType === 'detail'
         ? size === 'large'
-            ? 'Full Real-ESRGAN x4 model · selected automatically for 4K and 4× images'
-            : `WebSR GAN-${size === 'medium' ? 'M' : 'S'} 2× detail model · 4K and 4× images use full Real-ESRGAN x4`
-        : 'Fast sharpening model · tuned for compressed images or slightly soft video');
+            ? 'Real-ESRGAN x4v3 detail model · selected automatically for 4K and 4× images'
+            : 'WebSR GAN-' + (size === 'medium' ? 'M' : 'S') + ' 2× detail model · 4K and 4× images use Real-ESRGAN x4'
+        : 'Anime4K real-life CNN weights · for soft or compressed video');
 }
 
 function selectModel(style: ModelType, quality: NetworkSize): boolean {
@@ -133,9 +131,19 @@ function initializeThemeToggle(): void {
     const button = document.getElementById('theme-toggle');
     if (!button) return;
 
+    const themeStorageKey = 'upscale-studio-theme';
+    const themeExpiryKey = 'upscale-studio-theme-expiry';
+    const themeRetentionMs = 180 * 24 * 60 * 60 * 1000;
     let theme: 'dark' | 'light' = 'dark';
     try {
-        if (localStorage.getItem('upscale-studio-theme') === 'light') theme = 'light';
+        const storedTheme = localStorage.getItem(themeStorageKey);
+        const expiresAt = Number(localStorage.getItem(themeExpiryKey));
+        if ((storedTheme === 'light' || storedTheme === 'dark') && Number.isFinite(expiresAt) && expiresAt > Date.now()) {
+            theme = storedTheme;
+        } else {
+            localStorage.removeItem(themeStorageKey);
+            localStorage.removeItem(themeExpiryKey);
+        }
     } catch { }
 
     const applyTheme = (nextTheme: 'dark' | 'light'): void => {
@@ -145,12 +153,31 @@ function initializeThemeToggle(): void {
         button.querySelector('.theme-toggle-label')!.textContent = nextTheme === 'dark' ? 'Light mode' : 'Dark mode';
         document.querySelector('meta[name="theme-color"]')?.setAttribute('content', nextTheme === 'dark' ? '#070b13' : '#eef8fc');
         try {
-            localStorage.setItem('upscale-studio-theme', nextTheme);
+            localStorage.setItem(themeStorageKey, nextTheme);
+            localStorage.setItem(themeExpiryKey, String(Date.now() + themeRetentionMs));
         } catch { }
     };
 
     applyTheme(theme);
     button.addEventListener('click', () => applyTheme(document.documentElement.dataset.theme === 'dark' ? 'light' : 'dark'));
+}
+
+function initializePrivacyNotice(): void {
+    const banner = document.getElementById('privacy-banner');
+    const dismiss = document.getElementById('privacy-banner-dismiss');
+    if (!banner || !dismiss) return;
+
+    try {
+        banner.hidden = sessionStorage.getItem('upscale-studio-privacy-notice') === 'dismissed';
+    } catch {
+        banner.hidden = false;
+    }
+    dismiss.addEventListener('click', () => {
+        banner.hidden = true;
+        try {
+            sessionStorage.setItem('upscale-studio-privacy-notice', 'dismissed');
+        } catch { }
+    });
 }
 
 //===================  Initial Load ===========================
@@ -170,11 +197,12 @@ async function index(): Promise<void> {
     Alpine.store('isImage', false);
     Alpine.store('imageScale', imageScale);
     Alpine.store('imageModel', imageModel);
-    Alpine.store('imageModelHint', 'RealESRGAN_x4plus · full-strength general image model.');
+    Alpine.store('imageModelHint', 'RealESRGAN_x4plus · general image model.');
     Alpine.store('imageCan4x', true);
     Alpine.store('errorTitle', 'Couldn’t process this file');
 
     initializeThemeToggle();
+    initializePrivacyNotice();
     const appRoot = new URL('.', document.querySelector<HTMLScriptElement>('script[src$="main.js"]')?.src || document.baseURI);
     const homeLink = document.querySelector<HTMLAnchorElement>('.brand');
     if (homeLink) {
@@ -471,7 +499,7 @@ async function loadFile(fileHandle: FileSystemFileHandle): Promise<void> {
         Alpine.store('imageScale', imageScale);
         imageModel = 'general';
         Alpine.store('imageModel', imageModel);
-        Alpine.store('imageModelHint', 'RealESRGAN_x4plus · full-strength general image model.');
+        Alpine.store('imageModelHint', 'RealESRGAN_x4plus · general image model.');
         (document.getElementById('image-model-general') as HTMLInputElement).checked = true;
         try {
             imageBitmap?.close();
@@ -793,7 +821,7 @@ function setImageModel(model: string): void {
     Alpine.store('imageModel', imageModel);
     Alpine.store('imageModelHint', imageModel === 'anime'
         ? 'RealESRGAN_x4plus_anime_6B · tuned for anime and illustrations.'
-        : 'RealESRGAN_x4plus · full-strength general image model.');
+        : 'RealESRGAN_x4plus · general image model.');
     updateUpscaledPreviewLabel(getOutputResolution());
     void updateNetwork();
 }

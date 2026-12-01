@@ -355,3 +355,27 @@ body::before,body::after{opacity:0}
 :root[data-theme="light"] .plan-card,:root[data-theme="light"] .how-it-works>div{box-shadow:0 12px 28px rgba(31,83,143,.08)}
 @media(hover:hover){.shell.landing #input-button:hover{transform:translateY(-2px)}}
 @media(prefers-reduced-motion:reduce){#home-compare>.home-compare-image{transition:none}}
+
+/* Contrast, visible keyboard focus, and the privacy notice. */
+:root[data-theme="light"]{--muted:#4c6278;--accent-sky-ink:#155f7f}
+:root[data-theme="dark"] .brand-mark{color:#081221}
+:root[data-theme="light"] .brand-mark{color:#fff}
+:root[data-theme="light"] .button-primary,:root[data-theme="light"] .button-primary:hover{background:#174f8f;color:#fff}
+:root[data-theme="light"] .button-primary:hover{background:#133f73}
+button:focus-visible,a:focus-visible,summary:focus-visible,.preview-crop-box:focus-visible{outline:2px solid var(--accent-sky-ink);outline-offset:3px}
+.theme-toggle:focus-visible,.preview-frame:focus-visible{outline-color:var(--accent-sky-ink)}
+.segmented input:focus-visible+label{outline:2px solid var(--accent-sky-ink);outline-offset:2px}
+.compare-range:focus-visible+.compare-divider .compare-handle{outline:3px solid var(--accent-sky-ink);outline-offset:3px}
+.site-footer-links{display:flex;align-items:center;justify-content:flex-end;flex-wrap:wrap;gap:8px 14px}
+.site-footer-links a{color:var(--accent-sky-ink);text-underline-offset:3px}
+.privacy-banner{position:fixed;right:16px;bottom:16px;z-index:20;display:flex;align-items:center;gap:18px;width:min(760px,calc(100vw - 32px));padding:14px 16px;border:1px solid var(--line);border-radius:12px;background:var(--surface-strong);color:var(--ink);box-shadow:0 12px 36px rgba(5,20,40,.2)}
+.privacy-banner[hidden]{display:none}
+.privacy-banner>div{min-width:0}
+.privacy-banner strong{font-size:13px}
+.privacy-banner p{margin:4px 0 0;color:var(--muted);font-size:12px;line-height:1.5}
+.privacy-banner a{color:var(--accent-sky-ink);text-underline-offset:3px}
+.privacy-banner button{flex:none;min-height:38px;padding:0 14px;border:1px solid var(--line);border-radius:8px;background:var(--surface-soft);color:var(--ink);font:inherit;font-size:12px;font-weight:700;cursor:pointer}
+.skip-link{position:absolute;left:-9999px;top:8px;z-index:30;padding:10px 14px;border-radius:8px;background:var(--surface-strong);color:var(--ink);font-weight:700}
+.skip-link:focus{left:8px}
+#home-compare .compare-handle{background:linear-gradient(140deg,#174f8f,#156f8b);color:#fff}
+@media(max-width:640px){.privacy-banner{right:10px;bottom:10px;width:calc(100vw - 20px);align-items:flex-start;gap:10px;padding:12px}.privacy-banner button{min-height:36px}.site-footer-links{justify-content:flex-start}}

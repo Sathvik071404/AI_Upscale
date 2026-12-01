@@ -23,11 +23,31 @@ Upscale Studio bundles third-party model weights and uses the WebSR library. The
 
 ## Home-page sample photo
 
-The original image in the landing-page comparison is NASA's [Apollo 17 Earth photograph AS17-148-22727](https://images.nasa.gov/details/as17-148-22727), credited to NASA. NASA's [image and media guidance](https://www.nasa.gov/nasa-brand-center/images-and-media/) says NASA imagery is generally not subject to U.S. copyright, while third-party materials identified on NASA pages may require separate permission. The displayed 4× version was generated locally with the bundled general RealESRGAN x4plus model.
+The original image in the landing-page comparison is NASA's [Apollo 17 Earth photograph AS17-148-22727](https://images.nasa.gov/details/as17-148-22727), credited to NASA. NASA's [image and media guidance](https://www.nasa.gov/nasa-brand-center/images-and-media/) says NASA imagery is generally not subject to U.S. copyright, while third-party materials identified on NASA pages may require separate permission. The individual asset page identified the image but did not expose a specific rights statement during this review; verify its record before commercial or promotional use. The displayed 4× version was generated locally with the bundled general RealESRGAN x4plus model.
 
 ## Weight-specific licensing note
 
 The [WebSR `WEIGHTS.md`](https://github.com/sb2702/websr/blob/main/WEIGHTS.md) identifies the GAN-S/GAN-M assets, their checksums, their Real-ESRGAN x4v3 distillation, and the Anime4K original plus real-life retrained CNN weights. It does not state separate licenses for the GAN or real-life retrained weight files. The WebSR library and Anime4K project publish MIT notices, but those code licenses are not treated here as proof of separate terms for every distributed weight. Confirm the weight terms with the upstream maintainers before redistributing those individual files separately.
+
+## Browser software and notices
+
+| Runtime package | Locked version | Declared license | Notice/source |
+| --- | --- | --- | --- |
+| Alpine.js | 3.4.2 | MIT | [License text](src/licenses/Alpine-MIT.txt); [source](https://github.com/alpinejs/alpine/tree/v3.4.2/packages/alpinejs) |
+| `@vue/reactivity`, `@vue/shared` (Alpine dependency) | 3.1.5 | MIT | [Vue license text](src/licenses/Vue-MIT.txt); [source](https://github.com/vuejs/vue-next/tree/v3.1.5) |
+| `@websr/websr` | 0.1.1 | MIT | [License text](src/licenses/WebSR-MIT.txt); [source](https://github.com/sb2702/websr/tree/v0.1.1) |
+| Mediabunny | 1.27.0 | MPL-2.0 | [License text](src/licenses/Mediabunny-MPL-2.0.txt); [source](https://github.com/Vanilagy/mediabunny/tree/v1.27.0) |
+| ONNX Runtime Web and Common | 1.31.1 | MIT | [License text](src/licenses/ONNXRuntime-MIT.txt); [source](https://github.com/microsoft/onnxruntime) |
+| `flatbuffers`, `long` (ONNX dependencies) | 25.9.23, 5.3.2 | Apache-2.0 | [FlatBuffers text](src/licenses/FlatBuffers-Apache-2.0.txt); [Long text](src/licenses/Long-Apache-2.0.txt) |
+| `protobufjs`, `@protobufjs/*` (ONNX dependencies) | 7.6.6, 1.x | BSD-3-Clause | [License text](src/licenses/ProtobufJS-BSD-3-Clause.txt); [source](https://github.com/protobufjs/protobuf.js) |
+| `guid-typescript` (ONNX dependency) | 1.0.9 | ISC | [License text](src/licenses/guid-typescript-ISC.txt); [source](https://github.com/NicolasDeveloper/guid-typescript) |
+| `platform` (ONNX dependency) | 1.3.6 | MIT | [License text](src/licenses/platform-MIT.txt); [source](https://github.com/bestiejs/platform.js) |
+| `web-demuxer` | 4.0.0 | MIT | [License text](src/licenses/web-demuxer-MIT.txt); [source](https://github.com/ForeverSc/web-demuxer/tree/005fbf4f286296c53f031ce8b54030d0a20a8744) |
+| FFmpeg-derived WebAssembly shipped by `web-demuxer` | bundled with 4.0.0 | LGPL-2.1-or-later | [License text](src/licenses/FFmpeg-LGPL-2.1.txt); [web-demuxer build source](https://github.com/ForeverSc/web-demuxer/tree/005fbf4f286296c53f031ce8b54030d0a20a8744/lib) |
+
+The npm package for ONNX Runtime Web declares MIT and contains its WebAssembly runtime, but it does not include a version-matched `ThirdPartyNotices.txt`. Microsoft's [upstream notice file](https://github.com/microsoft/onnxruntime/blob/main/ThirdPartyNotices.txt) is available, but this review could not tie that moving file to the exact bundled 1.31.1 WebAssembly build. The notices for components compiled into that binary therefore remain unverified; do not treat this inventory as full clearance for that binary.
+
+`@types/*` packages used by Mediabunny are type declarations and are not emitted into the browser bundle. Webpack, loaders, and other build tools are development dependencies; they are not integrated runtime services. The runtime packages listed above make no analytics, advertising, or tracking calls in this application.
 
 ## MIT License notices
 

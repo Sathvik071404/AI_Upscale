@@ -4,11 +4,12 @@
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <meta name="theme-color" content="#111111">
-  <meta name="description" content="Upscale images and videos locally with your GPU. Your files stay in your browser.">
-  <link rel="icon" type="image/svg+xml" href="./logo.svg">
+  <meta name="description" content="Upscale images and videos in your browser. Media is processed locally and is not uploaded.">
+  <link rel="icon" type="image/svg+xml" href="./favicon.svg">
   <title>Upscale Studio — Local image and video upscaling</title>
 </head>
 <body x-data="{}" style="display:none">
+  <a class="skip-link" href="#main-content">Skip to content</a>
   <header class="topbar">
     <a class="brand" href="./" aria-label="Upscale Studio home">
       <span class="brand-mark" aria-hidden="true">U</span>
@@ -18,23 +19,23 @@
       <button id="theme-toggle" class="theme-toggle" type="button" aria-label="Switch to light mode">
         <span class="theme-toggle-icon" aria-hidden="true">☼</span><span class="theme-toggle-label">Light mode</span>
       </button>
-      <div class="local-badge" role="status" aria-label="Runs on your device"><span class="status-dot" aria-hidden="true"></span> Runs on your device</div>
+      <div class="local-badge" aria-label="Media stays on this device"><span class="status-dot" aria-hidden="true"></span> Media stays on this device</div>
     </div>
   </header>
 
-  <main class="shell" x-bind:class="{ landing: $store.state === 'init' }">
+  <main id="main-content" class="shell" x-bind:class="{ landing: $store.state === 'init' }">
     <section class="workspace" aria-label="Image and video upscaler">
       <div id="file-load-panel" class="upload-panel" x-show="$store.state === 'init'" x-transition.opacity.duration.180ms>
         <figure class="capability-preview">
-          <div id="home-compare" class="compare-stage home-compare" role="group" aria-label="Compare the original NASA Apollo 17 Earth photo with its 4× RealESRGAN result">
+          <div id="home-compare" class="compare-stage home-compare" role="group" aria-label="Compare NASA’s original Apollo 17 Earth photo with Upscale Studio’s AI-upscaled result">
             <img class="home-compare-image" src="./nasa-earth-demo-original.jpg" width="640" height="640" alt="Original NASA Apollo 17 photograph of Earth" decoding="async">
             <img class="home-compare-image home-compare-upscaled" src="./nasa-earth-demo-upscaled.webp" width="2560" height="2560" alt="" aria-hidden="true" decoding="async">
             <span class="compare-label compare-before">Original</span>
-            <span class="compare-label compare-after">4× Upscaled</span>
-            <input id="home-compare-range" class="compare-range" type="range" min="0" max="100" step="1" value="50" aria-label="Drag to compare the original NASA Apollo 17 photo with the 4× upscaled result" oninput="setCompareSplit(this.value, 'home-compare')">
+            <span class="compare-label compare-after">AI-upscaled 4×</span>
+            <input id="home-compare-range" class="compare-range" type="range" min="0" max="100" step="1" value="50" aria-label="Compare NASA’s original Earth photo with Upscale Studio’s AI-upscaled result" oninput="setCompareSplit(this.value, 'home-compare')">
             <div class="compare-divider" aria-hidden="true"><span class="compare-handle">↔</span></div>
           </div>
-          <figcaption><a href="https://images.nasa.gov/details/as17-148-22727">Photo: NASA · Apollo 17</a><span>4× · RealESRGAN x4plus</span></figcaption>
+          <figcaption><a href="https://images.nasa.gov/details/as17-148-22727">Photo: NASA · Apollo 17</a><span>AI-upscaled by Upscale Studio · not a NASA result or endorsement</span></figcaption>
         </figure>
         <button id="input-button" type="button" class="button button-primary" aria-label="Choose an image or video" onclick="chooseFile()">Choose file</button>
       </div>
@@ -59,8 +60,8 @@
         <div class="preview-visual">
         <div id="image-compare-outer" class="compare-frame">
           <div id="image-compare" class="compare-stage" x-bind:class="{ 'compare-exporting': $store.state === 'processing' || $store.state === 'paused' || $store.state === 'complete' }" role="group" x-bind:aria-label="$store.state === 'preview' ? 'Original and upscaled crop comparison' : ($store.isImage ? 'Full upscaled image' : 'Full upscaled video frame')">
-            <div class="compare-pane compare-pane-original"><canvas id="original" x-show="!$store.isImage" aria-label="Original video crop"></canvas><canvas id="image-original" x-show="$store.isImage" aria-label="Original image crop"></canvas></div>
-            <div class="compare-pane compare-pane-upscaled"><canvas id="upscaled" x-show="!$store.isImage" aria-label="AI upscaled video frame"></canvas><canvas id="image-upscaled" x-show="$store.isImage" aria-label="AI upscaled image preview"></canvas></div>
+            <div class="compare-pane compare-pane-original"><canvas id="original" role="img" x-show="!$store.isImage" aria-label="Original video crop"></canvas><canvas id="image-original" role="img" x-show="$store.isImage" aria-label="Original image crop"></canvas></div>
+            <div class="compare-pane compare-pane-upscaled"><canvas id="upscaled" role="img" x-show="!$store.isImage" aria-label="AI-upscaled video frame"></canvas><canvas id="image-upscaled" role="img" x-show="$store.isImage" aria-label="AI-upscaled image preview"></canvas></div>
             <span id="compare-before-label" class="compare-label compare-before">ORIGINAL</span>
             <span id="compare-after-label" class="compare-label compare-after">AI UPSCALED</span>
             <input id="compare-range" class="compare-range" type="range" min="0" max="100" step="1" value="50" aria-label="Drag to set the original and upscaled split" oninput="setCompareSplit(this.value)">
@@ -93,21 +94,21 @@
               <input type="radio" name="model-style" id="model-detail" value="detail" onclick="switchNetworkStyle(this)" autocomplete="off" checked><label for="model-detail">Detail</label>
               <button class="segmented-disabled" type="button" disabled title="Cloud processing is not connected">Restore ☁</button>
             </div>
-            <p class="control-hint" x-text="$store.modelHint">Full Real-ESRGAN detail model · strongest local detail pass, much slower</p>
+            <p class="control-hint" x-text="$store.modelHint">Real-ESRGAN x4v3 detail model · may take longer</p>
           </div>
 
           <div class="model-card" x-show="$store.isImage">
-            <div class="field-label">IMAGE MODEL · MAX QUALITY</div>
+            <div class="field-label">IMAGE MODEL</div>
             <div class="segmented model-segmented" role="group" aria-label="Image upscaling model">
               <input type="radio" name="image-model" id="image-model-general" value="general" onclick="setImageModel(this.value)" checked><label for="image-model-general">General</label>
               <input type="radio" name="image-model" id="image-model-anime" value="anime" onclick="setImageModel(this.value)"><label for="image-model-anime">Anime / illustration</label>
             </div>
-            <p class="control-hint" x-text="$store.imageModelHint">RealESRGAN_x4plus · full-strength general image model.</p>
+            <p class="control-hint" x-text="$store.imageModelHint">RealESRGAN_x4plus · general image model.</p>
           </div>
 
           <div class="plan-grid" aria-label="Processing location">
-            <div class="plan-card plan-selected"><span class="field-label">ON THIS DEVICE</span><strong>Free <span aria-hidden="true">▣</span></strong><p>Uses your GPU<br>Private · no upload</p></div>
-            <div class="plan-card plan-disabled" aria-disabled="true"><span class="field-label">SECURE CLOUD</span><strong>Unavailable <span aria-hidden="true">☁</span></strong><p>Cloud processing<br>isn’t connected</p></div>
+            <div class="plan-card plan-selected"><span class="field-label">ON THIS DEVICE</span><strong>Free <span aria-hidden="true">▣</span></strong><p>Uses your GPU<br>No media upload</p></div>
+            <div class="plan-card plan-disabled" aria-disabled="true"><span class="field-label">CLOUD PROCESSING</span><strong>Unavailable <span aria-hidden="true">☁</span></strong><p>Cloud processing<br>isn’t connected</p></div>
           </div>
 
           <details class="advanced-settings" open>
@@ -172,15 +173,30 @@
 
         <div id="download-link" class="complete-area" x-show="$store.state === 'complete'" x-transition.opacity.duration.180ms>
           <div class="success-mark" aria-hidden="true">✓</div><div><h3 x-text="$store.isImage ? 'Your image is ready' : 'Your video is ready'">Your video is ready</h3><p>Upscaled result: <strong x-text="$store.download_name"></strong></p></div>
-          <a class="button button-primary" x-bind:href="$store.download_url" x-bind:download="$store.download_name" x-show="$store.target === 'blob'"><button id="download" type="button" x-text="$store.isImage ? 'Download image ↓' : 'Download video ↓'">Download video ↓</button></a>
+          <a id="download" class="button button-primary" x-bind:href="$store.download_url" x-bind:download="$store.download_name" x-show="$store.target === 'blob'" x-text="$store.isImage ? 'Download AI-upscaled image ↓' : 'Download AI-upscaled video ↓'">Download AI-upscaled video ↓</a>
           <button type="button" class="button button-secondary" onclick="location.reload()" x-show="$store.target === 'writer'">Upscale another</button>
           <button type="button" class="text-button" onclick="location.reload()" x-show="$store.target === 'blob'" x-text="$store.isImage ? 'Upscale another image' : 'Upscale another video'">Upscale another video</button>
         </div>
       </div>
     </section>
 
-    <footer x-show="$store.state === 'init'"><span>© 2026 Upscale Studio</span></footer>
+    <footer>
+      <span>© 2026 Upscale Studio</span>
+      <nav class="site-footer-links" aria-label="Policies and contact">
+        <a href="./legal.html#privacy">Privacy</a>
+        <a href="./legal.html#terms">Terms</a>
+        <a href="./legal.html#open-source">Open-source notices</a>
+        <a href="https://github.com/Sathvik071404/AI_Upscale/issues" target="_blank" rel="noopener noreferrer">GitHub contact</a>
+      </nav>
+    </footer>
   </main>
+  <aside id="privacy-banner" class="privacy-banner" aria-labelledby="privacy-banner-title" hidden>
+    <div>
+      <strong id="privacy-banner-title">Privacy &amp; cookies</strong>
+      <p>This app sets no cookies, analytics, or ad trackers. GitHub Pages handles site requests; your theme preference stays in this browser for up to 180 days. <a href="./legal.html#privacy">Details</a></p>
+    </div>
+    <button id="privacy-banner-dismiss" type="button">Dismiss</button>
+  </aside>
 </body>
 </html>
 

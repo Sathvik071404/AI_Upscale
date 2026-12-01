@@ -56,10 +56,14 @@ module.exports = {
         new CopyWebpackPlugin( {
             patterns: [
                 { from: "src/*.js", to: path.basename('[name].js') },
-                { from: "src/img/*.svg", to: path.basename('[name].svg') },
+                { from: "src/img/favicon.svg", to: "favicon.svg" },
+                { from: "src/licenses", to: "licenses" },
                 { from: "src/img/*.jpg", to: path.basename('[name].jpg') },
                 { from: "src/img/*.webp", to: path.basename('[name].webp') },
                 { from: "src/img/*.png", to: path.basename('[name].png') },
+                { from: "src/legal.html", to: "legal.html" },
+                { from: "THIRD_PARTY_NOTICES.md", to: "THIRD_PARTY_NOTICES.md" },
+                { from: "LICENSE", to: "LICENSE" },
                 { from: "src/weights/websr", to: "weights/websr" },
                 { from: "src/weights/realesrgan", to: "weights/realesrgan" },
                 { from: "src/weights/realesrgan-image", to: "weights/realesrgan-image" },
