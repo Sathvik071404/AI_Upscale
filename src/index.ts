@@ -7,6 +7,43 @@ const MAX_FILE_BLOB_SIZE=1900*1024*1024; //Just under 2GB, max ArrayBufferSize
 // shortcut: cap the preview's longest output edge at 640px; tune to the device display budget if preview latency is measured.
 const PREVIEW_MAX_OUTPUT_EDGE = 640;
 const MAX_IMAGE_OUTPUT_EDGE = 8192;
+/** Best-effort pre-decode dimension probe for common image formats to bound decode memory.
+ * Returns { width, height } when the header can be read, else null (no guard applied).
+ */
+async function probeImageSource(file: File): Promise<{ width: number; height: number } | null> {
+    const head = new Uint8Array(await file.slice(0, 32768).arrayBuffer());
+    // PNG: IHDR width/height at byte offsets 16..23 (fixed layout)
+    if (head.length >= 24 && head[0] === 0x89 && head[1] === 0x50 && head[2] === 0x4e && head[3] === 0x47) {
+        return { width: (head[16] << 24) | (head[17] << 16) | (head[18] << 8) | head[19],
+                 height: (head[20] << 24) | (head[21] << 16) | (head[22] << 8) | head[23] };
+    }
+    // GIF87a/89a: logical screen dimensions at bytes 6..9 (little-endian)
+    if (head.length >= 10 && head[0] === 0x47 && head[1] === 0x49 && head[2] === 0x46) {
+        return { width: head[6] | (head[7] << 8), height: head[8] | (head[9] << 8) };
+    }
+    // BMP: width at bytes 18..21, height at 22..25 (may be negative/top-down)
+    if (head.length >= 26 && head[0] === 0x42 && head[1] === 0x4d) {
+        const w = (head[18] | (head[19] << 8) | (head[20] << 16) | (head[21] << 24)) >>> 0;
+        const h = (head[22] | (head[23] << 8) | (head[24] << 16) | (head[25] << 24)) >>> 0;
+        return { width: w, height: h & 0x7fffffff };
+    }
+    // JPEG: scan for a SOF0..SOF15 marker carrying dimensions
+    let off = 2;
+    while (off + 9 < head.length) {
+        if (head[off] === 0xff) {
+            const marker = head[off + 1];
+            if (marker === 0xd8 || marker === 0xd9 || (marker >= 0xd0 && marker <= 0xd7)) { off += 2; continue; }
+            if (marker >= 0xc0 && marker <= 0xcf && marker !== 0xc4 && marker !== 0xc8 && marker !== 0xcc) {
+                return { height: (head[off + 5] << 8) | head[off + 6], width: (head[off + 7] << 8) | head[off + 8] };
+            }
+            const segLen = (head[off + 2] << 8) | head[off + 3];
+            off += 2 + segLen;
+        } else {
+            off += 1;
+        }
+    }
+    return null;
+}
 const PREVIEW_FRAME_COUNT = 5;
 
 // Web Worker for local image and video processing
@@ -503,6 +540,11 @@ async function loadFile(fileHandle: FileSystemFileHandle): Promise<void> {
         (document.getElementById('image-model-general') as HTMLInputElement).checked = true;
         try {
             imageBitmap?.close();
+            const probed = await probeImageSource(file);
+            if (probed && Math.max(probed.width, probed.height) > MAX_IMAGE_OUTPUT_EDGE / 2) {
+                showError('This image is too large for a 2x output under the 8K limit.', 'Image is too large');
+                return;
+            }
             imageBitmap = await createImageBitmap(file);
             imageDimensions = { width: imageBitmap.width, height: imageBitmap.height };
             if (Math.max(imageBitmap.width, imageBitmap.height) * 2 > MAX_IMAGE_OUTPUT_EDGE) {
